@@ -104,12 +104,15 @@ pub fn ext(j: &JobView) -> String {
 }
 
 fn acts(j: &JobView) -> Vec<SharedString> {
-    let mut a: Vec<&str> = match j.status {
-        "active" | "probing" => vec!["pause"],
-        "paused" | "error" => vec!["resume"],
-        _ => vec![],
-    };
+    let mut a: Vec<&str> = Vec::new();
+    // A pending item has not started yet, so there is nothing to pause; the row is a
+    // placeholder until the magnet/.torrent probe returns.
     if !j.id.starts_with('p') {
+        match j.status {
+            "active" | "probing" => a.push("pause"),
+            "paused" | "error" => a.push("resume"),
+            _ => {}
+        }
         a.push("open");
     }
     a.push("remove");
@@ -191,8 +194,17 @@ pub struct View {
     phase: f64,
     links: Option<Rc<VecModel<LinkV>>>,
     jobs: Option<Rc<VecModel<JobV>>>,
+    /// One parts/acts model per job id, reused across frames: replacing them would rebuild
+    /// the row's inner components (and kill their hover state) 30 times a second.
+    rows: HashMap<String, RowModels>,
     last_ribs: Vec<Rib>,
     last_labels: Vec<RibLabel>,
+}
+
+#[derive(Default)]
+struct RowModels {
+    parts: Rc<VecModel<Part>>,
+    acts: Rc<VecModel<SharedString>>,
 }
 
 impl View {
@@ -314,55 +326,56 @@ impl View {
             .into(),
         );
 
-        let jobs: Vec<JobV> = t
-            .jobs
-            .iter()
-            .map(|j| {
-                let p = if j.status == "done" {
-                    1.0
-                } else if j.total > 0 {
-                    j.done as f64 / j.total as f64
-                } else {
-                    0.0
-                };
-                let sh = self.shown.entry(j.id.clone()).or_insert(p);
-                *sh += (p - *sh) * 0.33;
-                if (p - *sh).abs() < 0.0005 {
-                    *sh = p;
-                }
-                let shown = *sh;
-                let live: Vec<_> = j.shares.iter().filter(|s| s.bytes > 0).collect();
-                let sum: u64 = live.iter().map(|s| s.bytes).sum();
-                let parts: Vec<Part> = if live.is_empty() {
-                    vec![Part {
-                        color: rgb(PAL[0]),
-                        frac: shown as f32,
-                    }]
-                } else {
-                    live.iter()
-                        .map(|s| Part {
-                            color: rgb(self.colors.get(&s.ip).copied().unwrap_or(PAL[0])),
-                            frac: (shown * s.bytes as f64 / sum as f64) as f32,
-                        })
-                        .collect()
-                };
-                JobV {
-                    id: j.id.clone().into(),
-                    ext: ext(j).into(),
-                    name: j.name.clone().into(),
-                    meta: meta(j).into(),
-                    right: match j.status {
-                        "done" => "Open".into(),
-                        "probing" => "".into(),
-                        _ if j.total == 0 => "".into(),
-                        _ => format!("{}%", (shown * 100.0).floor()).into(),
-                    },
-                    status: j.status.into(),
-                    parts: ModelRc::new(VecModel::from(parts)),
-                    acts: ModelRc::new(VecModel::from(acts(j))),
-                }
-            })
-            .collect();
+        self.rows.retain(|id, _| t.jobs.iter().any(|j| &j.id == id));
+        let mut jobs: Vec<JobV> = Vec::with_capacity(t.jobs.len());
+        for j in &t.jobs {
+            let p = if j.status == "done" {
+                1.0
+            } else if j.total > 0 {
+                j.done as f64 / j.total as f64
+            } else {
+                0.0
+            };
+            let sh = self.shown.entry(j.id.clone()).or_insert(p);
+            *sh += (p - *sh) * 0.33;
+            if (p - *sh).abs() < 0.0005 {
+                *sh = p;
+            }
+            let shown = *sh;
+            let live: Vec<_> = j.shares.iter().filter(|s| s.bytes > 0).collect();
+            let sum: u64 = live.iter().map(|s| s.bytes).sum();
+            let parts: Vec<Part> = if live.is_empty() {
+                vec![Part {
+                    color: rgb(PAL[0]),
+                    frac: shown as f32,
+                }]
+            } else {
+                live.iter()
+                    .map(|s| Part {
+                        color: rgb(self.colors.get(&s.ip).copied().unwrap_or(PAL[0])),
+                        frac: (shown * s.bytes as f64 / sum as f64) as f32,
+                    })
+                    .collect()
+            };
+            let row = self.rows.entry(j.id.clone()).or_default();
+            update_rows(&row.parts, parts);
+            update_rows(&row.acts, acts(j));
+            jobs.push(JobV {
+                id: j.id.clone().into(),
+                ext: ext(j).into(),
+                name: j.name.clone().into(),
+                meta: meta(j).into(),
+                right: match j.status {
+                    "done" => "".into(),
+                    "probing" => "".into(),
+                    _ if j.total == 0 => "".into(),
+                    _ => format!("{}%", (shown * 100.0).floor()).into(),
+                },
+                status: j.status.into(),
+                parts: ModelRc::from(row.parts.clone()),
+                acts: ModelRc::from(row.acts.clone()),
+            });
+        }
         sync(&mut self.jobs, jobs, |m| ui.set_jobs(m));
 
         self.ribbons(ui, &t, dt);
@@ -501,6 +514,12 @@ fn sync<T: Clone + PartialEq + 'static>(
         install(ModelRc::from(m.clone()));
         m
     });
+    update_rows(m, rows);
+}
+
+/// Writes changed rows into an existing model, in place: the model pointer stays the same,
+/// so repeaters bound to it (the split progress bar, the action buttons) are not rebuilt.
+fn update_rows<T: Clone + PartialEq + 'static>(m: &Rc<VecModel<T>>, rows: Vec<T>) {
     if m.row_count() != rows.len() {
         m.set_vec(rows);
         return;

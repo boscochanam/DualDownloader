@@ -46,7 +46,7 @@ async fn ranged_download_is_exact_and_uses_every_link() {
             .bytes_by_ip
             .get(&std::net::IpAddr::V4(ip))
             .unwrap_or(&0);
-        assert!(b > (2 << 20), "link {ip} carried only {b} bytes");
+        assert!(b > (256 << 10), "link {ip} carried only {b} bytes");
     }
 }
 

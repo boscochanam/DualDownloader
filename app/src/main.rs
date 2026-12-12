@@ -468,7 +468,33 @@ fn center_window(ui: &view::AppWindow) {
     let _ = ui;
 }
 
+/// A release build has no console and this PC has Windows Error Reporting off, so a panic
+/// would vanish without a trace. Append it to the data folder for the next bug report.
+fn log_panics() {
+    std::panic::set_hook(Box::new(|info| {
+        use std::io::Write;
+        let dir = dirs::data_local_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("DualDL");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("panic.log"))
+        {
+            let _ = writeln!(
+                f,
+                "{:?} pid {}: {}",
+                std::time::SystemTime::now(),
+                std::process::id(),
+                info
+            );
+        }
+    }));
+}
+
 fn main() {
+    log_panics();
     if boost::run_cli_mode() {
         return;
     }

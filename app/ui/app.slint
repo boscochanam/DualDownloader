@@ -39,7 +39,7 @@ component Toggle inherits Rectangle {
     border-width: on ? 0 : 1px; border-color: Theme.t3;
     opacity: wait ? 0.6 : 1;
     Rectangle {
-        x: on ? 23px : 3px; y: 3px; width: ta.pressed ? 15px : 12px; height: 12px; border-radius: 6px;
+        x: on ? 24px : 4px; y: 4px; width: ta.pressed ? 15px : 12px; height: 12px; border-radius: 6px;
         background: on ? #000 : Theme.t2;
         animate x { duration: 200ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
     }
@@ -112,67 +112,60 @@ component Item inherits Rectangle {
     callback act(string, string);
     background: ta.has-hover ? Theme.card-h : Theme.card;
     border-radius: 6px; border-width: 1px; border-color: Theme.stroke;
+    // The content lives inside the row's TouchArea so hover on any part of the row (including
+    // the action buttons) keeps the row hovered, and clicks on empty space still open a done row.
     ta := TouchArea {
+        width: parent.width;
+        height: content.preferred-height;
         mouse-cursor: job.status == "done" ? pointer : default;
         clicked => { if job.status == "done" { act(job.id, "open"); } }
-    }
-    HorizontalLayout {
-        padding-left: 15px; padding-right: 15px; padding-top: 11px; padding-bottom: 11px;
-        spacing: 12px;
-        Rectangle {
-            width: 32px; height: 32px;
-            y: (parent.height - self.height) / 2 - (job.status == "done" || job.status == "error" ? 0 : 5.5px);
-            border-radius: 4px; background: #ffffff12;
-            Text { text: job.ext; font-size: 9px; font-weight: 600; color: Theme.t2; letter-spacing: 0.18px; }
-        }
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    Text { text: job.name; font-size: 14px; color: Theme.t1; height: 20px; vertical-alignment: center; overflow: elide; }
-                    HorizontalLayout {
-                        spacing: 6px; alignment: start;
-                        if job.status == "done": Rectangle {
-                            width: 16px; height: 16px; border-radius: 8px; background: Theme.ok;
-                            Path {
-                                width: 9px; height: 9px; fit: preserve;
-                                commands: "M1.5 4.7 L3.5 6.7 L7.5 2.3"; stroke: #000; stroke-width: 1.6px; fill: transparent; stroke-line-cap: round;
+        content := HorizontalLayout {
+            padding-left: 15px; padding-right: 15px; padding-top: 11px; padding-bottom: 11px;
+            spacing: 12px;
+            Rectangle {
+                width: 32px; height: 32px;
+                y: (parent.height - self.height) / 2 - (job.status == "done" || job.status == "error" ? 0 : 5.5px);
+                border-radius: 4px; background: #ffffff12;
+                Text { text: job.ext; font-size: 9px; font-weight: 600; color: Theme.t2; letter-spacing: 0.18px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text { text: job.name; font-size: 14px; color: Theme.t1; height: 20px; vertical-alignment: center; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 6px; alignment: start;
+                    if job.status == "done": Rectangle {
+                        width: 16px; height: 16px; border-radius: 8px; background: Theme.ok;
+                        Path {
+                            width: 9px; height: 9px; fit: preserve;
+                            commands: "M1.5 4.7 L3.5 6.7 L7.5 2.3"; stroke: #000; stroke-width: 1.6px; fill: transparent; stroke-line-cap: round;
+                        }
+                    }
+                    Caption { text: job.meta; color: job.status == "error" ? Theme.bad : Theme.t3; }
+                }
+                if job.status != "done" && job.status != "error": Rectangle {
+                    height: 11px;
+                    Rectangle {
+                        y: 8px; height: 3px; border-radius: 1.5px; background: #ffffff1f; clip: true;
+                        if job.status == "probing": Rectangle { x: parent.width * 0.35; width: parent.width * 0.3; background: Theme.acc; border-radius: 1.5px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            for p in job.parts: Rectangle {
+                                width: parent.width * p.frac;
+                                background: job.status == "paused" ? Theme.t4 : p.color;
                             }
                         }
-                        Caption { text: job.meta; color: job.status == "error" ? Theme.bad : Theme.t3; }
-                    }
-                }
-                Text {
-                    text: job.right; font-size: 12px; color: Theme.t3; min-width: 36px;
-                    horizontal-alignment: right; vertical-alignment: center;
-                    opacity: ta.has-hover ? 0 : 1;
-                }
-            }
-            if job.status != "done" && job.status != "error": Rectangle {
-                height: 11px;
-                Rectangle {
-                    y: 8px; height: 3px; border-radius: 1.5px; background: #ffffff1f; clip: true;
-                    if job.status == "probing": Rectangle { x: parent.width * 0.35; width: parent.width * 0.3; background: Theme.acc; border-radius: 1.5px; }
-                    HorizontalLayout {
-                        alignment: start;
-                        for p in job.parts: Rectangle {
-                            width: parent.width * p.frac;
-                            background: job.status == "paused" ? Theme.t4 : p.color;
-                        }
                     }
                 }
             }
-        }
-    }
-    // Hover actions, top-right, like the old .acts strip.
-    if ta.has-hover: Rectangle {
-        x: parent.width - self.width - 10px; y: 10px; height: 26px;
-        width: acts.preferred-width;
-        background: #2b2b2b; border-radius: 4px;
-        acts := HorizontalLayout {
-            spacing: 2px;
-            for a in job.acts: ActBtn { act: a; clicked => { root.act(job.id, a); } }
+            Text {
+                text: job.right; font-size: 12px; color: Theme.t3; min-width: 36px;
+                horizontal-alignment: right; vertical-alignment: center;
+            }
+            // Actions are always visible: no hover target that changes what is under the pointer.
+            HorizontalLayout {
+                spacing: 2px;
+                for a in job.acts: ActBtn { act: a; clicked => { root.act(job.id, a); } }
+            }
         }
     }
 }
