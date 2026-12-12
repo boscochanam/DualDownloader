@@ -445,6 +445,29 @@ fn on_ui(w: &slint::Weak<view::AppWindow>, f: impl FnOnce(view::AppWindow) + Sen
     let _ = w.upgrade_in_event_loop(f);
 }
 
+/// Puts the frameless window in the middle of the primary screen, like the old Tauri shell did.
+/// Must run before `show()`: the backend stores the position and applies it when the window appears.
+fn center_window(ui: &view::AppWindow) {
+    #[cfg(windows)]
+    {
+        use slint::{PhysicalPosition, WindowPosition};
+        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+        };
+        // Same preferred size as app.slint, scaled by the system DPI.
+        const W: f64 = 520.0;
+        const H: f64 = 700.0;
+        let scale = unsafe { GetDpiForSystem() } as f64 / 96.0;
+        let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        let pos =
+            PhysicalPosition::new((sw - (W * scale) as i32) / 2, (sh - (H * scale) as i32) / 2);
+        ui.window().set_position(WindowPosition::Physical(pos));
+    }
+    #[cfg(not(windows))]
+    let _ = ui;
+}
+
 fn main() {
     if boost::run_cli_mode() {
         return;
@@ -476,6 +499,7 @@ fn main() {
         .select()
         .expect("UI backend");
     let ui = view::AppWindow::new().expect("window");
+    center_window(&ui);
     ui.show().expect("show window");
 
     let links = Links::default();
