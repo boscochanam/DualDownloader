@@ -11,8 +11,8 @@ Port (2026-12-12): Tauri/WebView2 shell -> native Slint window (winit + CPU rend
 5. [x] D2 UI + Steam boost card, ported to Slint (app/ui/app.slint + app/src/view.rs)
 6. [x] Tests: engine (multi-loopback, ranges/no-ranges/flaky), steam proxy (fake CDN), hosts editor; old Playwright web-UI smoke deleted with the page
 7. [x] CI: ubuntu core tests + Slint app clippy, windows build, windows steam-e2e (steamcmd anonymous via proxy + fallback), release on tag
-8. [ ] Push the port and get CI green
-9. [ ] Install new exe on Chanam, real Steam check
+8. [x] Port pushed to origin/main (CI runs unverified: the claw gh login is clawscochanam, which cannot see this private repo; the Chanam boscochanam token is expired)
+9. [~] New exe installed on Chanam at %LOCALAPPDATA%\Programs\DualDL\DualDL.exe (old Tauri build kept as DualDL.tauri.exe); real Steam toggle + download needs one click in the app
 
 ## Findings
 - ctrl.blog: Steam looks up lancache.steamcontent.com, sends plain HTTP with real CDN Host header; bypasses cache if unreachable/erroring.
