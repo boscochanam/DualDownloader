@@ -10,18 +10,18 @@ env:
 
 jobs:
   windows:
-    name: Windows · tests + DualDL.exe
+    name: Windows · tests + DualDownloader.exe
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p dualdl-core
-      - run: cargo build --release -p dualdl
-      - run: Copy-Item target\release\dualdl.exe DualDL.exe
+      - run: cargo build --release -p dualdownloader
+      - run: Copy-Item target\release\dualdownloader.exe DualDownloader.exe
         shell: pwsh
       - uses: actions/upload-artifact@v4
-        with: { name: DualDL-exe, path: DualDL.exe }
+        with: { name: DualDownloader-exe, path: DualDownloader.exe }
 
   steam-e2e:
     name: Steam boost · real steamcmd (Windows)

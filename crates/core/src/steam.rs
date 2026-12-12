@@ -374,7 +374,7 @@ fn text(code: StatusCode, s: String) -> Response<Body> {
         .unwrap()
 }
 
-/// Is a DualDL proxy with this token answering on `port`? Used by the guard.
+/// Is a DualDownloader proxy with this token answering on `port`? Used by the guard.
 pub async fn health(port: u16, token: &str) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let fut = async {

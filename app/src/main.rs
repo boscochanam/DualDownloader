@@ -473,9 +473,7 @@ fn center_window(ui: &view::AppWindow) {
 fn log_panics() {
     std::panic::set_hook(Box::new(|info| {
         use std::io::Write;
-        let dir = dirs::data_local_dir()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("DualDL");
+        let dir = app_folder(dirs::data_local_dir().unwrap_or_else(std::env::temp_dir));
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
@@ -493,18 +491,28 @@ fn log_panics() {
     }));
 }
 
+/// `<base>\DualDownloader`, or the old `<base>\DualDL` if it already exists, so an upgrade
+/// keeps its downloads list, torrents and downloaded files where they were.
+fn app_folder(base: PathBuf) -> PathBuf {
+    let old = base.join("DualDL");
+    if old.is_dir() && !base.join(APP_NAME).exists() {
+        old
+    } else {
+        base.join(APP_NAME)
+    }
+}
+
+pub const APP_NAME: &str = "DualDownloader";
+
 fn main() {
     log_panics();
     if boost::run_cli_mode() {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = dirs::download_dir()
-        .unwrap_or_else(|| dirs::home_dir().unwrap_or_default())
-        .join("DualDL");
-    let data = dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("DualDL");
+    let dir =
+        app_folder(dirs::download_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()));
+    let data = app_folder(dirs::data_local_dir().unwrap_or_else(std::env::temp_dir));
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::create_dir_all(&data);
     let door = match single::claim(&data, &args) {

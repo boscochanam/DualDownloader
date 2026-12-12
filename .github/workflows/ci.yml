@@ -33,4 +33,4 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { key: app }
       - run: sudo apt-get update && sudo apt-get install -y libssl-dev libfontconfig1-dev
-      - run: cargo clippy -p dualdl --all-targets -- -D warnings
+      - run: cargo clippy -p dualdownloader --all-targets -- -D warnings

@@ -1549,24 +1549,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
-name = "dualdl"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "dirs",
- "dualdl-core",
- "librqbit",
- "parking_lot 0.12.5",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "tokio",
- "windows-sys 0.59.0",
- "winresource",
-]
-
-[[package]]
 name = "dualdl-core"
 version = "0.1.0"
 dependencies = [
@@ -1588,6 +1570,24 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "dualdownloader"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "dualdl-core",
+ "librqbit",
+ "parking_lot 0.12.5",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tokio",
+ "windows-sys 0.59.0",
+ "winresource",
 ]
 
 [[package]]

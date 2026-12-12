@@ -1,12 +1,13 @@
 //! Safe edits to the system hosts file.
 //!
-//! DualDL only ever adds or removes ONE line, tagged with [`MARKER`]. Every write is checked:
-//! the non-DualDL lines after the edit must be exactly the non-DualDL lines before it, in order,
+//! DualDownloader only ever adds or removes ONE line, tagged with [`MARKER`]. Every write is checked:
+//! the non-DualDownloader lines after the edit must be exactly the non-DualDownloader lines before it, in order,
 //! or nothing is written. The previous bytes are saved next to the file before each write, and
 //! the file is read back and compared after it.
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
+/// Kept from the DualDownloader days on purpose: new builds must still find and remove old entries.
 pub const MARKER: &str = "# dualdl-steam-boost";
 pub const STEAM_NAME: &str = "lancache.steamcontent.com";
 
@@ -38,7 +39,7 @@ pub fn has_entry(content: &str) -> bool {
     content.split_inclusive('\n').any(is_ours)
 }
 
-/// Content with every DualDL line removed. Other lines are untouched byte for byte.
+/// Content with every DualDownloader line removed. Other lines are untouched byte for byte.
 pub fn without_entry(content: &str) -> String {
     content
         .split_inclusive('\n')
@@ -46,7 +47,7 @@ pub fn without_entry(content: &str) -> String {
         .collect()
 }
 
-/// Content with exactly one DualDL line mapping `name` to `ip`, appended at the end.
+/// Content with exactly one DualDownloader line mapping `name` to `ip`, appended at the end.
 pub fn with_entry(content: &str, ip: &str, name: &str) -> Result<String> {
     if ip.parse::<std::net::IpAddr>().is_err() {
         bail!("refusing to write invalid IP {ip:?}");
@@ -79,7 +80,7 @@ pub fn check_safe(before: &str, after: &str) -> Result<()> {
     }
     let ours = after.split_inclusive('\n').filter(|l| is_ours(l)).count();
     if ours > 1 {
-        bail!("unsafe hosts edit blocked: {ours} DualDL lines");
+        bail!("unsafe hosts edit blocked: {ours} DualDownloader lines");
     }
     Ok(())
 }

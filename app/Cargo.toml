@@ -1,6 +1,7 @@
 [package]
-name = "dualdl"
-version = "0.2.0"
+name = "dualdownloader"
+version = "1.0.0"
+description = "Download over every connection at once: Ethernet, Wi-Fi and a USB-tethered phone."
 edition = "2021"
 
 [build-dependencies]

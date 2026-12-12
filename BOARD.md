@@ -1,4 +1,11 @@
-# DualDL board (live state)
+# DualDownloader board (live state)
+
+## v1.0 release (Bosco 2026-12-12): renamed DualDL -> DualDownloader
+- [x] Commit flow + scroll fixes; rename (title, exe, folders with DualDL fallback, mutex, UA, workflows); README
+- [ ] Logo: options page, Bosco picks; then icon.ico/png
+- [ ] 60 fps footage of it working + launch-speed clip (near-instant open)
+- [ ] Tag v1.0.0 (release.yml builds DualDownloader.exe) after Bosco OKs push
+
 
 Goal (Bosco 2026-12-12): D2 Fluent+ribbons UI, Steam boost (safe route = lancache-style local proxy), good CI/CD that tests it.
 Port (2026-12-12): Tauri/WebView2 shell -> native Slint window (winit + CPU renderer), because the .exe took ~0.7 s to paint.

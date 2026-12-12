@@ -1,4 +1,4 @@
-// DualDL main window, layout D2 (Fluent + merging ribbons). Rust owns all state and pushes it in;
+// DualDownloader main window, layout D2 (Fluent + merging ribbons). Rust owns all state and pushes it in;
 // this file only lays it out and reports clicks back through callbacks.
 import { ScrollView } from "std-widgets.slint";
 
@@ -205,7 +205,7 @@ export component AppWindow inherits Window {
     callback show-error(string);
     callback steam-done(string);
 
-    title: "DualDL";
+    title: "DualDownloader";
     icon: @image-url("../icons/icon.png");
     no-frame: true;
     resize-border-width: 6px;
@@ -241,7 +241,7 @@ export component AppWindow inherits Window {
                     Path { y: 8px; width: 16px; height: 16px; fit: preserve; commands: "M1 3.5 H5.5 C8.5 3.5 9 7.5 12.5 7.5 H15"; stroke: #60cdff; stroke-width: 2.2px; fill: transparent; }
                     Path { y: 8px; width: 16px; height: 16px; fit: preserve; commands: "M1 12.5 H5.5 C8.5 12.5 9 8.5 12.5 8.5 H15"; stroke: #ffb454; stroke-width: 1.8px; fill: transparent; }
                 }
-                Text { text: "DualDL"; font-size: 12px; color: Theme.t2; vertical-alignment: center; }
+                Text { text: "DualDownloader"; font-size: 12px; color: Theme.t2; vertical-alignment: center; }
                 Rectangle {
                     horizontal-stretch: 1;
                     TouchArea {

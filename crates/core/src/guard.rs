@@ -1,9 +1,9 @@
 //! The elevated guard that owns the hosts entry.
 //!
 //! Steam does NOT fall back to its CDN when the cache address stops answering (it retries the
-//! cache until restarted), so the entry must exist only while DualDL's proxy is alive. The guard
+//! cache until restarted), so the entry must exist only while DualDownloader's proxy is alive. The guard
 //! adds the entry, checks the proxy's health every second, and removes the entry after three
-//! failed checks: when boost is switched off, when DualDL exits, or when it crashes.
+//! failed checks: when boost is switched off, when DualDownloader exits, or when it crashes.
 use crate::hosts;
 use crate::steam::health;
 use anyhow::Result;

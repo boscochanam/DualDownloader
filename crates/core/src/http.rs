@@ -202,7 +202,7 @@ impl HttpEngine {
                     .connect_timeout(Duration::from_secs(10))
                     .pool_max_idle_per_host(PER_LINK * 2)
                     .tcp_nodelay(true)
-                    .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) DualDL/0.1");
+                    .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) DualDownloader/1.0");
                 if let Some(ip) = ip {
                     b = b.local_address(IpAddr::V4(ip));
                 }

@@ -1,7 +1,7 @@
 //! End-to-end harness used by CI (Windows, admin) against real Steam via steamcmd.
 //!   steam_e2e proxy <port> <token>   run the Steam boost proxy on every detected link
-//!   steam_e2e guard <port> <token>   run the hosts guard (same code path as DualDL.exe --steam-guard)
-//!   steam_e2e clean                  remove any DualDL hosts entry
+//!   steam_e2e guard <port> <token>   run the hosts guard (same code path as DualDownloader.exe --steam-guard)
+//!   steam_e2e clean                  remove any DualDownloader hosts entry
 use dualdl_core::{guard, hosts, links::Links, steam::SteamProxy};
 use std::net::SocketAddr;
 

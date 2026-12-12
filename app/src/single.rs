@@ -1,4 +1,4 @@
-//! One DualDL at a time. A second launch passes its arguments (links, magnets, .torrent paths)
+//! One DualDownloader at a time. A second launch passes its arguments (links, magnets, .torrent paths)
 //! to the running window and exits.
 //!
 //! Who is first is decided by a Windows named mutex, which is instant. Only when the mutex is
@@ -113,7 +113,7 @@ impl Listener {
 fn first_by_mutex() -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
-    let name: Vec<u16> = "Local\\DualDL-single-instance"
+    let name: Vec<u16> = "Local\\DualDownloader-single-instance"
         .encode_utf16()
         .chain([0])
         .collect();

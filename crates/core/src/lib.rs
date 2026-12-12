@@ -1,4 +1,4 @@
-//! DualDL engine: link discovery, the multi-link HTTP downloader, and Steam boost.
+//! DualDownloader engine: link discovery, the multi-link HTTP downloader, and Steam boost.
 pub mod guard;
 pub mod hosts;
 pub mod http;
