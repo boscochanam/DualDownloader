@@ -594,7 +594,7 @@ fn main() {
         });
     }
 
-    // UI clock: backend state at 10 Hz, animation at ~30 fps.
+    // UI clock: backend state at 10 Hz, animation at ~60 fps.
     let frame = slint::Timer::default();
     {
         let (a, v, w) = (app.clone(), view.clone(), ui.as_weak());
@@ -604,7 +604,7 @@ fn main() {
         let mut last_dump = Instant::now();
         frame.start(
             slint::TimerMode::Repeated,
-            Duration::from_millis(33),
+            Duration::from_millis(16),
             move || {
                 let Some(ui) = w.upgrade() else { return };
                 let now = Instant::now();

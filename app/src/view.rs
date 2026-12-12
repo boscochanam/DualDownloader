@@ -119,6 +119,11 @@ fn acts(j: &JobView) -> Vec<SharedString> {
     a.into_iter().map(Into::into).collect()
 }
 
+/// Flow dashes along a ribbon: dash length and period in px.
+const DASH: f64 = 16.0;
+const GAP: f64 = 56.0;
+const PERIOD: f64 = DASH + GAP;
+
 /// Cubic ribbon from drawRibbons(): flat, S-curve, flat.
 struct Curve {
     x1: f64,
@@ -159,26 +164,82 @@ impl Curve {
             (self.x2 + (self.x3 - self.x2) * u, self.ye)
         }
     }
-    /// The SVG dash pattern "10 110" at an offset, as short polylines.
-    fn dashes(&self, offset: f64) -> String {
-        const N: usize = 600;
-        let mut out = String::new();
-        let (mut s, mut pen) = (0.0, false);
-        let mut a = self.at(0.0);
+}
+
+/// A ribbon sampled by arc length, so each frame can place a handful of dashes without
+/// resampling the whole curve and rebuilding a 20 KB path string (that capped the flow
+/// at 30 fps and made it stutter).
+struct Arc {
+    pts: Vec<(f64, f64)>,
+    cum: Vec<f64>,
+    total: f64,
+}
+
+impl Arc {
+    fn new(c: &Curve) -> Self {
+        const N: usize = 160;
+        let mut pts = Vec::with_capacity(N + 1);
+        let mut cum = Vec::with_capacity(N + 1);
+        let mut prev = c.at(0.0);
+        pts.push(prev);
+        cum.push(0.0);
         for i in 1..=N {
-            let b = self.at(i as f64 / N as f64);
-            let on = (s + offset).rem_euclid(120.0) < 10.0;
-            if on && !pen {
-                out += &format!("M{:.2} {:.2} ", a.0, a.1);
+            let p = c.at(i as f64 / N as f64);
+            let s = ((p.0 - prev.0).powi(2) + (p.1 - prev.1).powi(2)).sqrt();
+            cum.push(cum[i - 1] + s);
+            pts.push(p);
+            prev = p;
+        }
+        let total = *cum.last().unwrap_or(&0.0);
+        Self { pts, cum, total }
+    }
+
+    fn at(&self, s: f64) -> (f64, f64) {
+        if s <= 0.0 {
+            return self.pts[0];
+        }
+        if s >= self.total {
+            return self.pts[self.pts.len() - 1];
+        }
+        let i = self
+            .cum
+            .partition_point(|&v| v < s)
+            .clamp(1, self.pts.len() - 1);
+        let (a, b) = (self.cum[i - 1], self.cum[i]);
+        let u = if b > a { (s - a) / (b - a) } else { 0.0 };
+        let (p, q) = (self.pts[i - 1], self.pts[i]);
+        (p.0 + (q.0 - p.0) * u, p.1 + (q.1 - p.1) * u)
+    }
+
+    /// Dashes spaced PERIOD apart, `offset` px along the path. Three points per dash follow
+    /// the curve; the dash that enters from x<0 is clipped instead of popping at the edge.
+    fn flow(&self, offset: f64) -> String {
+        let mut out = String::new();
+        let mut k = (-offset / PERIOD).floor() as i64 - 1;
+        loop {
+            let s0 = offset + k as f64 * PERIOD;
+            if s0 >= self.total {
+                break;
             }
-            if on {
-                out += &format!("L{:.2} {:.2} ", b.0, b.1);
+            let s1 = (s0 + DASH).min(self.total);
+            let a = s0.max(0.0);
+            if s1 > a + 0.5 {
+                let (x0, y0) = self.at(a);
+                let (x1, y1) = self.at((a + s1) / 2.0);
+                let (x2, y2) = self.at(s1);
+                out += &format!("M{x0:.1} {y0:.1} L{x1:.1} {y1:.1} L{x2:.1} {y2:.1} ");
             }
-            pen = on;
-            s += ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
-            a = b;
+            k += 1;
         }
         out
+    }
+}
+
+/// Frame-rate independent easing toward a target (tau = time to cover ~63% of the gap).
+fn ease(v: &mut f64, target: f64, dt: f64, tau: f64) {
+    *v += (target - *v) * (1.0 - (-dt / tau).exp());
+    if (target - *v).abs() < 0.0005 {
+        *v = target;
     }
 }
 
@@ -191,14 +252,17 @@ pub struct View {
     shown_total: f64,
     shown: HashMap<String, f64>,
     disp: HashMap<String, f64>,
-    phase: f64,
+    /// Per-link dash offset along its ribbon, so a changing rate never makes the flow jump.
+    flow: HashMap<String, f64>,
+    /// Time since the download rows were last rebuilt (they refresh at ~30 Hz).
+    job_acc: f64,
     links: Option<Rc<VecModel<LinkV>>>,
     jobs: Option<Rc<VecModel<JobV>>>,
+    ribs: Option<Rc<VecModel<Rib>>>,
+    labels: Option<Rc<VecModel<RibLabel>>>,
     /// One parts/acts model per job id, reused across frames: replacing them would rebuild
     /// the row's inner components (and kill their hover state) 30 times a second.
     rows: HashMap<String, RowModels>,
-    last_ribs: Vec<Rib>,
-    last_labels: Vec<RibLabel>,
 }
 
 #[derive(Default)]
@@ -276,16 +340,16 @@ impl View {
         self.tick = Some(t);
     }
 
-    /// One animation frame (~30 fps): eased headline, progress bars and flowing ribbons.
+    /// One animation frame (~60 fps): eased headline and flowing ribbons every frame;
+    /// the download rows refresh at ~30 fps, since their text (not motion) changes.
     pub fn frame(&mut self, ui: &AppWindow, dt: f64) {
         let Some(t) = self.tick.take() else { return };
         let on: Vec<&LinkView> = t.links.iter().filter(|l| l.enabled).collect();
-        let total: f64 = on.iter().map(|l| l.rate).sum();
-        self.shown_total += (total - self.shown_total) * 0.24;
-        if (total - self.shown_total).abs() < 500.0 {
-            self.shown_total = total;
-        }
-        let st = self.shown_total;
+        let st = {
+            let total: f64 = on.iter().map(|l| l.rate).sum();
+            ease(&mut self.shown_total, total, dt, 0.12);
+            self.shown_total
+        };
         let mbs = st / MB;
         ui.set_big(
             if st < 10240.0 {
@@ -326,57 +390,64 @@ impl View {
             .into(),
         );
 
-        self.rows.retain(|id, _| t.jobs.iter().any(|j| &j.id == id));
-        let mut jobs: Vec<JobV> = Vec::with_capacity(t.jobs.len());
-        for j in &t.jobs {
-            let p = if j.status == "done" {
-                1.0
-            } else if j.total > 0 {
-                j.done as f64 / j.total as f64
-            } else {
-                0.0
-            };
-            let sh = self.shown.entry(j.id.clone()).or_insert(p);
-            *sh += (p - *sh) * 0.33;
-            if (p - *sh).abs() < 0.0005 {
-                *sh = p;
+        self.job_acc += dt;
+        if self.job_acc >= 0.032 {
+            let jdt = self.job_acc;
+            self.job_acc = 0.0;
+            self.rows.retain(|id, _| t.jobs.iter().any(|j| &j.id == id));
+            let mut jobs: Vec<JobV> = Vec::with_capacity(t.jobs.len());
+            for j in &t.jobs {
+                let p = if j.status == "done" {
+                    1.0
+                } else if j.total > 0 {
+                    j.done as f64 / j.total as f64
+                } else {
+                    0.0
+                };
+                let sh = self.shown.entry(j.id.clone()).or_insert(p);
+                ease(sh, p, jdt, 0.08);
+                let shown = *sh;
+                let live: Vec<_> = j.shares.iter().filter(|s| s.bytes > 0).collect();
+                let sum: u64 = live.iter().map(|s| s.bytes).sum();
+                let parts: Vec<Part> = if live.is_empty() {
+                    vec![Part {
+                        color: rgb(PAL[0]),
+                        frac: shown as f32,
+                    }]
+                } else {
+                    live.iter()
+                        .map(|s| Part {
+                            color: rgb(self.colors.get(&s.ip).copied().unwrap_or(PAL[0])),
+                            frac: (shown * s.bytes as f64 / sum as f64) as f32,
+                        })
+                        .collect()
+                };
+                let row = self.rows.entry(j.id.clone()).or_default();
+                update_rows(&row.parts, parts);
+                update_rows(&row.acts, acts(j));
+                jobs.push(JobV {
+                    id: j.id.clone().into(),
+                    ext: ext(j).into(),
+                    name: j.name.clone().into(),
+                    meta: meta(j).into(),
+                    right: match j.status {
+                        "done" => "".into(),
+                        "probing" => "".into(),
+                        _ if j.total == 0 => "".into(),
+                        _ => format!("{}%", (shown * 100.0).floor()).into(),
+                    },
+                    status: j.status.into(),
+                    parts: ModelRc::from(row.parts.clone()),
+                    acts: ModelRc::from(row.acts.clone()),
+                });
             }
-            let shown = *sh;
-            let live: Vec<_> = j.shares.iter().filter(|s| s.bytes > 0).collect();
-            let sum: u64 = live.iter().map(|s| s.bytes).sum();
-            let parts: Vec<Part> = if live.is_empty() {
-                vec![Part {
-                    color: rgb(PAL[0]),
-                    frac: shown as f32,
-                }]
-            } else {
-                live.iter()
-                    .map(|s| Part {
-                        color: rgb(self.colors.get(&s.ip).copied().unwrap_or(PAL[0])),
-                        frac: (shown * s.bytes as f64 / sum as f64) as f32,
-                    })
-                    .collect()
-            };
-            let row = self.rows.entry(j.id.clone()).or_default();
-            update_rows(&row.parts, parts);
-            update_rows(&row.acts, acts(j));
-            jobs.push(JobV {
-                id: j.id.clone().into(),
-                ext: ext(j).into(),
-                name: j.name.clone().into(),
-                meta: meta(j).into(),
-                right: match j.status {
-                    "done" => "".into(),
-                    "probing" => "".into(),
-                    _ if j.total == 0 => "".into(),
-                    _ => format!("{}%", (shown * 100.0).floor()).into(),
-                },
-                status: j.status.into(),
-                parts: ModelRc::from(row.parts.clone()),
-                acts: ModelRc::from(row.acts.clone()),
+            let m = self.jobs.get_or_insert_with(|| {
+                let m = Rc::new(VecModel::default());
+                ui.set_jobs(ModelRc::from(m.clone()));
+                m
             });
+            update_keyed(m, jobs, |j| j.id.clone());
         }
-        sync(&mut self.jobs, jobs, |m| ui.set_jobs(m));
 
         self.ribbons(ui, &t, dt);
         self.tick = Some(t);
@@ -394,14 +465,13 @@ impl View {
             .iter()
             .map(|l| if l.enabled { l.rate } else { 0.0 })
             .fold(MB * 4.0, f64::max);
-        self.phase += dt;
         let n = t.links.len();
         let (top, bottom) = (18.0 + max_t / 2.0 + 4.0, hh - 18.0 - max_t / 2.0);
         let mut parts = vec![];
         for l in &t.links {
             let tgt = if l.enabled { l.rate } else { 0.0 };
             let d = self.disp.entry(l.ip.clone()).or_insert(tgt);
-            *d += (tgt - *d) * 0.2;
+            ease(d, tgt, dt, 0.15);
             let th = if l.enabled {
                 (*d / peak * max_t).clamp(min_t, max_t)
             } else {
@@ -428,8 +498,12 @@ impl View {
                 ye,
             };
             let hl = if l.enabled && d > 50.0 * 1024.0 {
-                let speed = 40.0 + (d / MB * 4.0).min(260.0);
-                c.dashes((self.phase * speed) % 120.0)
+                // Integrate the offset instead of computing phase*rate: a changing rate used
+                // to teleport the dashes. Baseline flow speed keeps a slow link alive.
+                let speed = 100.0 + (d / MB * 22.0).min(480.0);
+                let off = self.flow.entry(l.ip.clone()).or_insert(0.0);
+                *off = (*off + speed * dt).rem_euclid(PERIOD);
+                Arc::new(&c).flow(*off)
             } else {
                 String::new()
             };
@@ -439,7 +513,7 @@ impl View {
                 color: rgb(self.color(&l.ip, l.phone)),
                 opacity: if l.enabled { 1.0 } else { 0.25 },
                 hl: hl.into(),
-                hl_width: (th * 0.22).max(1.0) as f32,
+                hl_width: (th * 0.26).max(1.5) as f32,
             });
             let rest = if l.phone {
                 "Phone · 5G".to_string()
@@ -479,16 +553,11 @@ impl View {
         self.set_ribbons(ui, ribs, labels);
     }
 
-    /// Only hand Slint new ribbons when they changed, so an idle window does not redraw.
+    /// Hand Slint the ribbons through one stable model: the path items stay alive and only
+    /// their commands change, instead of the repeater rebuilding them 60 times a second.
     fn set_ribbons(&mut self, ui: &AppWindow, ribs: Vec<Rib>, labels: Vec<RibLabel>) {
-        if ribs != self.last_ribs {
-            ui.set_ribbons(ModelRc::new(VecModel::from(ribs.clone())));
-            self.last_ribs = ribs;
-        }
-        if labels != self.last_labels {
-            ui.set_rib_labels(ModelRc::new(VecModel::from(labels.clone())));
-            self.last_labels = labels;
-        }
+        sync(&mut self.ribs, ribs, |m| ui.set_ribbons(m));
+        sync(&mut self.labels, labels, |m| ui.set_rib_labels(m));
     }
 }
 
@@ -528,5 +597,36 @@ fn update_rows<T: Clone + PartialEq + 'static>(m: &Rc<VecModel<T>>, rows: Vec<T>
         if m.row_data(i).as_ref() != Some(&r) {
             m.set_row_data(i, r);
         }
+    }
+}
+
+/// Like `update_rows`, but matches rows by key: a removed or added download only removes or
+/// inserts that one row. Replacing the whole list rebuilt every row and scrolled to the top.
+fn update_keyed<T: Clone + PartialEq + 'static, K: PartialEq>(
+    m: &Rc<VecModel<T>>,
+    rows: Vec<T>,
+    key: impl Fn(&T) -> K,
+) {
+    let mut i = 0;
+    while i < rows.len() {
+        let want = key(&rows[i]);
+        match m.row_data(i) {
+            Some(cur) if key(&cur) == want => {
+                if cur != rows[i] {
+                    m.set_row_data(i, rows[i].clone());
+                }
+                i += 1;
+            }
+            Some(cur) if !rows[i..].iter().any(|r| key(r) == key(&cur)) => {
+                m.remove(i); // this row is gone
+            }
+            _ => {
+                m.insert(i, rows[i].clone()); // new row (or moved): put it here
+                i += 1;
+            }
+        }
+    }
+    while m.row_count() > rows.len() {
+        m.remove(rows.len());
     }
 }
