@@ -1,5 +1,5 @@
 name: CI
-# Fast checks only (Linux, ~2 min). Windows build + real-Steam test: windows.yml, run by hand.
+# Fast checks only (Linux, ~3 min). Windows build + real-Steam test: windows.yml, run by hand.
 on:
   push:
   pull_request:
@@ -23,15 +23,14 @@ jobs:
       - run: cargo clippy -p dualdl-core --all-targets -- -D warnings
       - run: cargo test -p dualdl-core
 
-  ui:
-    name: UI · Playwright
+  app-linux:
+    name: App · Linux (Slint build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
-      - run: python tests/ui/test_ui.py ui-shots
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: ui-screenshots, path: ui-shots }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "clippy" }
+      - uses: Swatinem/rust-cache@v2
+        with: { key: app }
+      - run: sudo apt-get update && sudo apt-get install -y libssl-dev libfontconfig1-dev
+      - run: cargo clippy -p dualdl --all-targets -- -D warnings

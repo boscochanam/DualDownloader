@@ -2,6 +2,7 @@
 use dualdl_core::{hosts, links::Links, steam::SteamProxy};
 use parking_lot::Mutex;
 use serde::Serialize;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -107,7 +108,7 @@ impl Boost {
     }
 }
 
-fn token() -> String {
+pub fn token() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(

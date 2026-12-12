@@ -1,0 +1,435 @@
+// DualDL main window, layout D2 (Fluent + merging ribbons). Rust owns all state and pushes it in;
+// this file only lays it out and reports clicks back through callbacks.
+import { ScrollView } from "std-widgets.slint";
+
+export global Theme {
+    out property <color> t1: #ffffff;
+    out property <color> t2: #cfcfcf;
+    out property <color> t3: #a0a0a0;
+    out property <color> t4: #7a7a7a;
+    out property <color> card: #ffffff0d;
+    out property <color> card-h: #ffffff14;
+    out property <color> stroke: #ffffff14;
+    out property <color> div: #00000047;
+    out property <color> acc: #60cdff;
+    out property <color> ok: #6ccb5f;
+    out property <color> bad: #ff99a4;
+    out property <color> warn-bg: #fce10012;
+    out property <string> font: "Segoe UI Variable Text";
+    out property <string> disp: "Segoe UI Variable Display";
+}
+
+export struct LinkV { ip: string, name: string, cap: string, color: color, on: bool, kind: string }
+export struct Rib { cmd: string, width: float, color: color, opacity: float, hl: string, hl-width: float }
+export struct RibLabel { x: float, top: float, bold: string, rest: string, size: float }
+export struct Part { color: color, frac: float }
+export struct JobV { id: string, ext: string, name: string, meta: string, right: string, status: string, parts: [Part], acts: [string] }
+
+component Caption inherits Text {
+    font-size: 12px; color: Theme.t3; height: 16px; vertical-alignment: center; overflow: elide;
+}
+
+component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> wait;
+    in property <color> tc: Theme.acc;
+    callback toggled();
+    width: 40px; height: 20px; border-radius: 10px;
+    background: on ? tc : ta.has-hover ? #ffffff0f : transparent;
+    border-width: on ? 0 : 1px; border-color: Theme.t3;
+    opacity: wait ? 0.6 : 1;
+    Rectangle {
+        x: on ? 23px : 3px; y: 3px; width: ta.pressed ? 15px : 12px; height: 12px; border-radius: 6px;
+        background: on ? #000 : Theme.t2;
+        animate x { duration: 200ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    }
+    animate background { duration: 150ms; }
+    ta := TouchArea { enabled: !wait; mouse-cursor: pointer; clicked => { toggled(); } }
+}
+
+component Glyph inherits Path {
+    width: 20px; height: 20px; fit: preserve;
+    stroke: Theme.t1; stroke-width: 1.2px; fill: transparent;
+}
+
+component LinkIcon {
+    in property <string> kind;
+    width: 20px; height: 20px;
+    if kind == "phone": Glyph { commands: "M7.8 2.5 H12.2 A1.8 1.8 0 0 1 14 4.3 V15.7 A1.8 1.8 0 0 1 12.2 17.5 H7.8 A1.8 1.8 0 0 1 6 15.7 V4.3 A1.8 1.8 0 0 1 7.8 2.5 Z M9 15 H11"; }
+    if kind == "wifi": Glyph { commands: "M3 8 A10 10 0 0 1 17 8 M5.5 10.8 A6.5 6.5 0 0 1 14.5 10.8 M8 13.4 A3 3 0 0 1 12 13.4"; }
+    if kind == "lan": Glyph { commands: "M4.5 5 H15.5 A1.5 1.5 0 0 1 17 6.5 V13.5 A1.5 1.5 0 0 1 15.5 15 H4.5 A1.5 1.5 0 0 1 3 13.5 V6.5 A1.5 1.5 0 0 1 4.5 5 Z M7 15 V17 M13 15 V17 M6 8 H14 M6 11 H14"; }
+}
+
+component Row inherits Rectangle {
+    in property <bool> first: true;
+    in property <bool> warn;
+    min-height: 62px;
+    background: warn ? Theme.warn-bg : Theme.card;
+    if !first: Rectangle { y: 0; height: 1px; background: Theme.div; }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px;
+        spacing: 14px;
+        @children
+    }
+}
+
+component Section inherits HorizontalLayout {
+    in property <string> title;
+    padding-top: 20px; padding-bottom: 8px;
+    Text { text: title; font-size: 14px; font-weight: 600; color: Theme.t1; height: 20px; vertical-alignment: center; }
+    @children
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent;
+    callback clicked();
+    height: 32px; border-radius: 4px;
+    background: accent ? (ta.has-hover ? #5ab9e8 : Theme.acc) : (ta.has-hover ? #ffffff17 : #ffffff0f);
+    border-width: accent ? 0 : 1px; border-color: Theme.stroke;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 14px;
+        Text { text: root.text; color: accent ? #000 : Theme.t1; font-weight: accent ? 500 : 400; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ActBtn inherits Rectangle {
+    in property <string> act;
+    callback clicked();
+    width: 30px; height: 26px; border-radius: 4px;
+    background: ta.has-hover ? #ffffff14 : transparent;
+    property <color> c: ta.has-hover ? Theme.t1 : Theme.t2;
+    if act == "pause": Path { width: 12px; height: 12px; fit: preserve; fill: c; commands: "M3.1 2 H4.3 A0.6 0.6 0 0 1 4.9 2.6 V9.4 A0.6 0.6 0 0 1 4.3 10 H3.1 A0.6 0.6 0 0 1 2.5 9.4 V2.6 A0.6 0.6 0 0 1 3.1 2 Z M7.7 2 H8.9 A0.6 0.6 0 0 1 9.5 2.6 V9.4 A0.6 0.6 0 0 1 8.9 10 H7.7 A0.6 0.6 0 0 1 7.1 9.4 V2.6 A0.6 0.6 0 0 1 7.7 2 Z"; }
+    if act == "resume": Path { width: 12px; height: 12px; fit: preserve; fill: c; commands: "M3 1.8 V10.2 C3 10.6 3.4 10.8 3.7 10.6 L10.3 6.4 C10.6 6.2 10.6 5.8 10.3 5.6 L3.7 1.4 C3.4 1.2 3 1.4 3 1.8 Z"; }
+    if act == "open": Path { width: 13px; height: 13px; fit: preserve; stroke: c; stroke-width: 1.1px; fill: transparent; commands: "M1.5 3.5 C1.5 2.9 1.9 2.5 2.5 2.5 H5.5 L6.7 3.9 H10.5 C11.1 3.9 11.5 4.3 11.5 4.9 V10 C11.5 10.6 11.1 11 10.5 11 H2.5 C1.9 11 1.5 10.6 1.5 10 Z"; }
+    if act == "remove": Path { width: 11px; height: 11px; fit: preserve; stroke: c; stroke-width: 1.2px; commands: "M2 2 L9 9 M9 2 L2 9"; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Item inherits Rectangle {
+    in property <JobV> job;
+    callback act(string, string);
+    background: ta.has-hover ? Theme.card-h : Theme.card;
+    border-radius: 6px; border-width: 1px; border-color: Theme.stroke;
+    ta := TouchArea {
+        mouse-cursor: job.status == "done" ? pointer : default;
+        clicked => { if job.status == "done" { act(job.id, "open"); } }
+    }
+    HorizontalLayout {
+        padding-left: 15px; padding-right: 15px; padding-top: 11px; padding-bottom: 11px;
+        spacing: 12px;
+        Rectangle {
+            width: 32px; height: 32px;
+            y: (parent.height - self.height) / 2 - (job.status == "done" || job.status == "error" ? 0 : 5.5px);
+            border-radius: 4px; background: #ffffff12;
+            Text { text: job.ext; font-size: 9px; font-weight: 600; color: Theme.t2; letter-spacing: 0.18px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    Text { text: job.name; font-size: 14px; color: Theme.t1; height: 20px; vertical-alignment: center; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 6px; alignment: start;
+                        if job.status == "done": Rectangle {
+                            width: 16px; height: 16px; border-radius: 8px; background: Theme.ok;
+                            Path {
+                                width: 9px; height: 9px; fit: preserve;
+                                commands: "M1.5 4.7 L3.5 6.7 L7.5 2.3"; stroke: #000; stroke-width: 1.6px; fill: transparent; stroke-line-cap: round;
+                            }
+                        }
+                        Caption { text: job.meta; color: job.status == "error" ? Theme.bad : Theme.t3; }
+                    }
+                }
+                Text {
+                    text: job.right; font-size: 12px; color: Theme.t3; min-width: 36px;
+                    horizontal-alignment: right; vertical-alignment: center;
+                    opacity: ta.has-hover ? 0 : 1;
+                }
+            }
+            if job.status != "done" && job.status != "error": Rectangle {
+                height: 11px;
+                Rectangle {
+                    y: 8px; height: 3px; border-radius: 1.5px; background: #ffffff1f; clip: true;
+                    if job.status == "probing": Rectangle { x: parent.width * 0.35; width: parent.width * 0.3; background: Theme.acc; border-radius: 1.5px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        for p in job.parts: Rectangle {
+                            width: parent.width * p.frac;
+                            background: job.status == "paused" ? Theme.t4 : p.color;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Hover actions, top-right, like the old .acts strip.
+    if ta.has-hover: Rectangle {
+        x: parent.width - self.width - 10px; y: 10px; height: 26px;
+        width: acts.preferred-width;
+        background: #2b2b2b; border-radius: 4px;
+        acts := HorizontalLayout {
+            spacing: 2px;
+            for a in job.acts: ActBtn { act: a; clicked => { root.act(job.id, a); } }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <string> sub: "Idle";
+    in property <string> big: "0";
+    in property <string> unit: "MB/s";
+    in property <[LinkV]> links;
+    in property <[Rib]> ribbons;
+    in property <[RibLabel]> rib-labels;
+    in property <bool> steam-on;
+    in property <bool> steam-wait;
+    in property <bool> steam-stale;
+    in property <string> steam-text: "Uses every connection for Steam. Asks for admin once.";
+    in property <[JobV]> jobs;
+    in property <string> info;
+    in property <bool> info-on;
+    in property <bool> input-error;
+    in property <bool> drop-on;
+    in-out property <bool> dialog-on;
+    in-out property <string> input-text;
+    out property <length> rib-width: rib-box.width;
+
+    callback add(string);
+    callback input-edited(string);
+    callback act(string, string);
+    callback set-link(string, bool);
+    callback steam-toggle();
+    callback steam-force-off();
+    callback steam-fix();
+    callback open-dir();
+    callback minimize();
+    callback close-app();
+    callback drag();
+    // Rust-to-UI-thread hops for results of background work.
+    callback show-error(string);
+    callback steam-done(string);
+
+    title: "DualDL";
+    icon: @image-url("../icons/icon.png");
+    no-frame: true;
+    preferred-width: 520px; preferred-height: 700px;
+    min-width: 420px; min-height: 520px;
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+    background: #1c1c1c;
+
+    Rectangle { background: @radial-gradient(ellipse 624px 608px at 0px 0px, #24324a 0%, #24324a00 55%); }
+    Rectangle {
+        x: root.width - 520px; y: root.height - 760px; width: 520px; height: 760px;
+        background: @radial-gradient(ellipse 468px 532px at 520px 760px, #3a2a24 0%, #3a2a2400 60%);
+    }
+
+    // Ctrl+V anywhere pastes into the link box (which then submits it).
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.modifiers.control && (e.text == "v" || e.text == "V") {
+                inp.focus();
+                inp.paste();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            // Caption bar: drag to move, minimise, close.
+            HorizontalLayout {
+                height: 32px; padding-left: 14px; spacing: 10px;
+                Rectangle {
+                    width: 16px;
+                    Path { y: 8px; width: 16px; height: 16px; fit: preserve; commands: "M1 3.5 H5.5 C8.5 3.5 9 7.5 12.5 7.5 H15"; stroke: #60cdff; stroke-width: 2.2px; fill: transparent; }
+                    Path { y: 8px; width: 16px; height: 16px; fit: preserve; commands: "M1 12.5 H5.5 C8.5 12.5 9 8.5 12.5 8.5 H15"; stroke: #ffb454; stroke-width: 1.8px; fill: transparent; }
+                }
+                Text { text: "DualDL"; font-size: 12px; color: Theme.t2; vertical-alignment: center; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.drag(); }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 46px; background: mta.has-hover ? #ffffff0f : transparent;
+                    Path { width: 10px; height: 10px; fit: preserve; commands: "M0 5 H10"; stroke: Theme.t2; stroke-width: 1px; }
+                    mta := TouchArea { clicked => { root.minimize(); } }
+                }
+                Rectangle {
+                    width: 46px; background: cta.has-hover ? #c42b1c : transparent;
+                    Path { width: 10px; height: 10px; fit: preserve; commands: "M0 0 L10 10 M10 0 L0 10"; stroke: cta.has-hover ? #fff : Theme.t2; stroke-width: 1px; }
+                    cta := TouchArea { clicked => { root.close-app(); } }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-left: 20px; padding-right: 20px; padding-top: 8px; padding-bottom: 20px;
+                    alignment: start;
+
+                    Caption { text: sub; }
+                    Rectangle {
+                        height: 56px;
+                        big-t := Text { x: 0; y: -3px; text: big; font-family: Theme.disp; font-size: 40px; font-weight: 600; color: Theme.t1; letter-spacing: -0.4px; }
+                        Text { x: big-t.width + 6px; y: 18px; text: unit; font-size: 20px; font-weight: 500; color: Theme.t2; }
+                    }
+                    rib-box := Rectangle {
+                        height: 104px;
+                        for r in ribbons: Path {
+                            y: 8px; width: parent.width; height: 96px; fit: preserve;
+                            commands: r.cmd; stroke: r.color; stroke-width: r.width * 1px; fill: transparent; opacity: r.opacity;
+                        }
+                        for r in ribbons: Path {
+                            y: 8px; width: parent.width; height: 96px; fit: preserve;
+                            commands: r.hl; stroke: #ffffff38; stroke-width: r.hl-width * 1px; fill: transparent; stroke-line-cap: round;
+                        }
+                        for l in rib-labels: HorizontalLayout {
+                            x: l.x * 1px; y: 8px + l.top * 1px; alignment: start;
+                            Text { text: l.bold; font-size: l.size * 1px; font-weight: 600; color: #fff; }
+                            Text { text: " " + l.rest; font-size: l.size * 1px; color: Theme.t3; }
+                        }
+                    }
+
+                    Section { title: "Connections"; }
+                    Rectangle {
+                        border-radius: 8px; border-width: 1px; border-color: Theme.stroke; clip: true;
+                        VerticalLayout {
+                            padding: 1px;
+                            if links.length == 0: Row {
+                                VerticalLayout {
+                                    alignment: center; horizontal-stretch: 1;
+                                    Text { text: "Looking for connections…"; font-size: 14px; color: Theme.t1; height: 20px; vertical-alignment: center; }
+                                    Caption { text: "Plug in your phone and turn on USB tethering to add 5G."; }
+                                }
+                            }
+                            for l[i] in links: Row {
+                                first: i == 0;
+                                LinkIcon { kind: l.kind; y: (parent.height - 20px) / 2; }
+                                VerticalLayout {
+                                    alignment: center; horizontal-stretch: 1;
+                                    Text { text: l.name; font-size: 14px; color: Theme.t1; height: 20px; vertical-alignment: center; overflow: elide; }
+                                    Caption { text: l.cap; }
+                                }
+                                Toggle { on: l.on; tc: l.color; y: (parent.height - 20px) / 2; toggled => { root.set-link(l.ip, !l.on); } }
+                            }
+                        }
+                    }
+
+                    Section { title: "Steam"; }
+                    Rectangle {
+                        border-radius: 8px; border-width: 1px; border-color: Theme.stroke; clip: true;
+                        VerticalLayout {
+                            padding: 1px;
+                            Row {
+                                warn: steam-stale;
+                                Glyph {
+                                    y: (parent.height - 20px) / 2;
+                                    commands: "M6.5 6 H13.5 A4.5 4.5 0 0 1 13.5 15 H6.5 A4.5 4.5 0 0 1 6.5 6 Z M6 9 V12 M4.5 10.5 H7.5 M12.2 9.5 A0.8 0.8 0 1 0 13.8 9.5 A0.8 0.8 0 1 0 12.2 9.5 Z M14 11.5 A0.8 0.8 0 1 0 15.6 11.5 A0.8 0.8 0 1 0 14 11.5 Z";
+                                }
+                                VerticalLayout {
+                                    alignment: center; horizontal-stretch: 1;
+                                    Text { text: "Steam boost"; font-size: 14px; color: Theme.t1; height: 20px; vertical-alignment: center; }
+                                    Caption { text: steam-text; }
+                                }
+                                if steam-stale: Btn { text: "Fix"; y: (parent.height - 32px) / 2; clicked => { root.steam-fix(); } }
+                                Toggle { on: steam-on; wait: steam-wait; y: (parent.height - 20px) / 2; toggled => { root.steam-toggle(); } }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-top: 16px; spacing: 8px; height: 48px;
+                        Rectangle {
+                            horizontal-stretch: 1; border-radius: 4px; clip: true;
+                            background: inp.has-focus ? #1f1f1f : #ffffff0f;
+                            border-width: 1px; border-color: Theme.stroke;
+                            Rectangle {
+                                y: parent.height - self.height;
+                                height: inp.has-focus ? 2px : 1px;
+                                background: input-error ? Theme.bad : inp.has-focus ? Theme.acc : #ffffff8c;
+                            }
+                            if input-text == "": Text { x: 12px; text: "Paste a link or magnet"; color: Theme.t3; font-size: 14px; vertical-alignment: center; height: parent.height; }
+                            inp := TextInput {
+                                x: 12px; width: parent.width - 24px; height: parent.height;
+                                vertical-alignment: center; color: Theme.t1; font-size: 14px;
+                                single-line: true; selection-background-color: #60cdff66;
+                                text <=> root.input-text;
+                                edited => { root.input-edited(self.text); }
+                                accepted => { root.add(self.text); }
+                            }
+                        }
+                        Btn { text: "Download"; accent: true; clicked => { root.add(root.input-text); } }
+                    }
+
+                    Section {
+                        title: "Downloads";
+                        alignment: space-between;
+                        Text {
+                            text: "Open folder"; font-size: 12px; color: Theme.acc; vertical-alignment: bottom; height: 18px;
+                            TouchArea { mouse-cursor: pointer; clicked => { root.open-dir(); } }
+                        }
+                    }
+                    if jobs.length == 0: Text {
+                        text: "Paste a link or magnet, or drop a .torrent file.";
+                        color: Theme.t3; font-size: 13px; horizontal-alignment: center; height: 64px; vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        spacing: 4px;
+                        for j in jobs: Item { job: j; act(id, a) => { root.act(id, a); } }
+                    }
+                }
+            }
+        }
+    }
+
+    // Drop overlay
+    if drop-on: Rectangle {
+        x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px;
+        border-radius: 8px; border-width: 2px; border-color: Theme.acc; background: #1c1c1ce6;
+        Text { text: "Drop a .torrent file"; font-weight: 600; color: Theme.t1; }
+    }
+
+    // Info bar (errors, notices)
+    Rectangle {
+        x: 16px; width: parent.width - 32px; height: bar-t.preferred-height + 20px;
+        y: parent.height - self.height - (info-on ? 16px : 6px);
+        opacity: info-on ? 1 : 0;
+        animate opacity, y { duration: 200ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+        background: #2b2b2b; border-radius: 6px; border-width: 1px; border-color: Theme.stroke;
+        Rectangle { x: 0; width: 3px; background: Theme.bad; }
+        bar-t := Text { x: 17px; width: parent.width - 31px; text: info; font-size: 13px; color: Theme.t1; wrap: word-wrap; vertical-alignment: center; }
+    }
+
+    // "Steam is still downloading" dialog
+    if dialog-on: Rectangle {
+        background: #00000073;
+        TouchArea { }
+        Rectangle {
+            width: 360px; height: dlg.preferred-height;
+            background: #2b2b2b; border-radius: 8px; border-width: 1px; border-color: Theme.stroke; clip: true;
+            drop-shadow-blur: 60px; drop-shadow-color: #00000080; drop-shadow-offset-y: 20px;
+            dlg := VerticalLayout {
+                VerticalLayout {
+                    padding: 22px; padding-top: 20px; padding-bottom: 20px; spacing: 10px;
+                    Text { text: "Steam is still downloading"; font-family: Theme.disp; font-size: 18px; font-weight: 600; color: Theme.t1; }
+                    Text { text: "Turning boost off now pauses that download until you restart Steam. Leave it on until Steam finishes?"; color: Theme.t2; font-size: 13px; wrap: word-wrap; }
+                }
+                Rectangle {
+                    background: #202020; height: 64px;
+                    Rectangle { y: 0; height: 1px; background: Theme.stroke; }
+                    HorizontalLayout {
+                        padding: 16px; padding-left: 22px; padding-right: 22px; spacing: 8px; alignment: end;
+                        Btn { text: "Turn off anyway"; clicked => { root.dialog-on = false; root.steam-force-off(); } }
+                        Btn { text: "Keep on"; accent: true; clicked => { root.dialog-on = false; } }
+                    }
+                }
+            }
+        }
+    }
+}

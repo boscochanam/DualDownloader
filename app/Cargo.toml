@@ -1,0 +1,23 @@
+[package]
+name = "dualdl"
+version = "0.2.0"
+edition = "2021"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+winresource = "0.1"
+
+[dependencies]
+# Native window (winit) + CPU renderer: no WebView2 or GPU start-up, so the window paints in ~0.15 s.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+parking_lot = "0.12"
+dirs = "6"
+librqbit = { path = "../vendor/librqbit" }
+dualdl-core = { path = "../crates/core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Security", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation"] }

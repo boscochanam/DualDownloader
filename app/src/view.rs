@@ -1,0 +1,513 @@
+//! Turns backend state (`Tick`) into what the Slint window shows. Port of the old page's
+//! render functions: formatting, link colours, eased numbers and the merging ribbons.
+use crate::{JobView, LinkView, Tick};
+use slint::{Color, Model, ModelRc, SharedString, VecModel};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+slint::include_modules!();
+
+pub const MB: f64 = 1048576.0;
+const PAL: [u32; 4] = [0x60cdff, 0xffb454, 0xc3a6ff, 0x6ee7b7];
+
+fn rgb(hex: u32) -> Color {
+    Color::from_rgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+pub fn bytes(b: u64) -> String {
+    if b < 1024 {
+        return format!("{b} B");
+    }
+    let u = ["KB", "MB", "GB", "TB"];
+    let mut v = b as f64 / 1024.0;
+    let mut i = 0;
+    while v >= 1024.0 && i < 3 {
+        v /= 1024.0;
+        i += 1;
+    }
+    let n = if v >= 100.0 {
+        format!("{v:.0}")
+    } else if v >= 10.0 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.2}")
+    };
+    format!("{n} {}", u[i])
+}
+
+pub fn rate(r: f64) -> String {
+    if r < MB {
+        format!("{:.0} KB/s", r / 1024.0)
+    } else if r >= 100.0 * MB {
+        format!("{:.0} MB/s", r / MB)
+    } else {
+        format!("{:.1} MB/s", r / MB)
+    }
+}
+
+pub fn dur(s: f64) -> String {
+    if !s.is_finite() || s < 0.0 {
+        return String::new();
+    }
+    let s = s.round() as u64;
+    if s < 60 {
+        format!("{s} s")
+    } else if s < 3600 {
+        format!("{} min {} s", s / 60, s % 60)
+    } else {
+        format!("{} h {} min", s / 3600, s % 3600 / 60)
+    }
+}
+
+pub fn meta(j: &JobView) -> String {
+    match j.status {
+        "error" => j.error.clone().unwrap_or_else(|| "Failed".into()),
+        "probing" if j.kind == "torrent" => "Finding peers…".into(),
+        "probing" => "Connecting…".into(),
+        "done" => format!(
+            "{} · finished in {}",
+            bytes(j.total),
+            Some(dur(j.secs))
+                .filter(|s| !s.is_empty())
+                .unwrap_or("0 s".into())
+        ),
+        _ => {
+            let tot = if j.total > 0 {
+                bytes(j.total)
+            } else {
+                "?".into()
+            };
+            if j.status == "paused" {
+                return format!("Paused · {} of {tot}", bytes(j.done));
+            }
+            let mut s = format!("{} of {tot} · {}", bytes(j.done), rate(j.speed));
+            if j.total > 0 && j.speed > 1024.0 {
+                s += &format!(
+                    " · {} left",
+                    dur(j.total.saturating_sub(j.done) as f64 / j.speed)
+                );
+            }
+            s
+        }
+    }
+}
+
+pub fn ext(j: &JobView) -> String {
+    if j.kind == "torrent" {
+        return "TOR".into();
+    }
+    j.name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_uppercase())
+        .filter(|e| (1..=4).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "FILE".into())
+}
+
+fn acts(j: &JobView) -> Vec<SharedString> {
+    let mut a: Vec<&str> = match j.status {
+        "active" | "probing" => vec!["pause"],
+        "paused" | "error" => vec!["resume"],
+        _ => vec![],
+    };
+    if !j.id.starts_with('p') {
+        a.push("open");
+    }
+    a.push("remove");
+    a.into_iter().map(Into::into).collect()
+}
+
+/// Cubic ribbon from drawRibbons(): flat, S-curve, flat.
+struct Curve {
+    x1: f64,
+    x2: f64,
+    x3: f64,
+    ys: f64,
+    ye: f64,
+}
+
+impl Curve {
+    fn cmd(&self) -> String {
+        let m = (self.x1 + self.x2) / 2.0;
+        format!(
+            "M0 {ys:.2} H{x1:.2} C{m:.2} {ys:.2} {m:.2} {ye:.2} {x2:.2} {ye:.2} H{x3:.2}",
+            ys = self.ys,
+            ye = self.ye,
+            x1 = self.x1,
+            x2 = self.x2,
+            x3 = self.x3
+        )
+    }
+    fn at(&self, t: f64) -> (f64, f64) {
+        let m = (self.x1 + self.x2) / 2.0;
+        if t < 1.0 / 3.0 {
+            (self.x1 * t * 3.0, self.ys)
+        } else if t < 2.0 / 3.0 {
+            let u = (t - 1.0 / 3.0) * 3.0;
+            let v = 1.0 - u;
+            let x = v * v * v * self.x1
+                + 3.0 * v * v * u * m
+                + 3.0 * v * u * u * m
+                + u * u * u * self.x2;
+            let y =
+                (v * v * v + 3.0 * v * v * u) * self.ys + (3.0 * v * u * u + u * u * u) * self.ye;
+            (x, y)
+        } else {
+            let u = (t - 2.0 / 3.0) * 3.0;
+            (self.x2 + (self.x3 - self.x2) * u, self.ye)
+        }
+    }
+    /// The SVG dash pattern "10 110" at an offset, as short polylines.
+    fn dashes(&self, offset: f64) -> String {
+        const N: usize = 600;
+        let mut out = String::new();
+        let (mut s, mut pen) = (0.0, false);
+        let mut a = self.at(0.0);
+        for i in 1..=N {
+            let b = self.at(i as f64 / N as f64);
+            let on = (s + offset).rem_euclid(120.0) < 10.0;
+            if on && !pen {
+                out += &format!("M{:.2} {:.2} ", a.0, a.1);
+            }
+            if on {
+                out += &format!("L{:.2} {:.2} ", b.0, b.1);
+            }
+            pen = on;
+            s += ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+            a = b;
+        }
+        out
+    }
+}
+
+/// UI-thread view state: what is currently shown, eased toward the latest backend values.
+#[derive(Default)]
+pub struct View {
+    pub tick: Option<Tick>,
+    pub steam_wait: bool,
+    colors: HashMap<String, u32>,
+    shown_total: f64,
+    shown: HashMap<String, f64>,
+    disp: HashMap<String, f64>,
+    phase: f64,
+    links: Option<Rc<VecModel<LinkV>>>,
+    jobs: Option<Rc<VecModel<JobV>>>,
+    last_ribs: Vec<Rib>,
+    last_labels: Vec<RibLabel>,
+}
+
+impl View {
+    fn color(&mut self, ip: &str, phone: bool) -> u32 {
+        if let Some(c) = self.colors.get(ip) {
+            return *c;
+        }
+        let used: Vec<u32> = self.colors.values().copied().collect();
+        let pref = if phone { PAL[1] } else { PAL[0] };
+        let c = if !used.contains(&pref) {
+            pref
+        } else {
+            PAL.iter()
+                .copied()
+                .find(|c| !used.contains(c))
+                .unwrap_or(PAL[3])
+        };
+        self.colors.insert(ip.to_string(), c);
+        c
+    }
+
+    /// Push the latest backend state into the window (lists, texts). Cheap; called at 10 Hz.
+    pub fn apply(&mut self, ui: &AppWindow, t: Tick) {
+        let links: Vec<LinkV> = t
+            .links
+            .iter()
+            .map(|l| LinkV {
+                ip: l.ip.clone().into(),
+                name: if l.phone {
+                    "Phone (USB tethering)".into()
+                } else {
+                    l.name.clone().into()
+                },
+                cap: format!("{}{}", if l.phone { "5G · " } else { "" }, l.ip).into(),
+                color: rgb(self.color(&l.ip, l.phone)),
+                on: l.enabled,
+                kind: link_kind(l).into(),
+            })
+            .collect();
+        sync(&mut self.links, links, |m| ui.set_links(m));
+
+        let s = &t.steam;
+        ui.set_steam_on(s.on);
+        ui.set_steam_wait(self.steam_wait);
+        ui.set_steam_stale(s.stale);
+        ui.set_steam_text(
+            if self.steam_wait {
+                "Waiting for admin approval…".to_string()
+            } else if s.stale {
+                "A leftover setting can stall Steam downloads. Fix removes it.".into()
+            } else if s.on {
+                if s.bytes > 0 {
+                    format!(
+                        "On · {} boosted · restart Steam if it was already downloading",
+                        bytes(s.bytes)
+                    )
+                } else {
+                    "On · new Steam downloads use every connection".into()
+                }
+            } else if let Some(e) = &s.error {
+                e.clone()
+            } else {
+                "Uses every connection for Steam. Asks for admin once.".into()
+            }
+            .into(),
+        );
+        let live: Vec<&str> = t.jobs.iter().map(|j| j.id.as_str()).collect();
+        self.shown.retain(|k, _| live.contains(&k.as_str()));
+        self.tick = Some(t);
+    }
+
+    /// One animation frame (~30 fps): eased headline, progress bars and flowing ribbons.
+    pub fn frame(&mut self, ui: &AppWindow, dt: f64) {
+        let Some(t) = self.tick.take() else { return };
+        let on: Vec<&LinkView> = t.links.iter().filter(|l| l.enabled).collect();
+        let total: f64 = on.iter().map(|l| l.rate).sum();
+        self.shown_total += (total - self.shown_total) * 0.24;
+        if (total - self.shown_total).abs() < 500.0 {
+            self.shown_total = total;
+        }
+        let st = self.shown_total;
+        let mbs = st / MB;
+        ui.set_big(
+            if st < 10240.0 {
+                "0".into()
+            } else if mbs >= 100.0 {
+                format!("{mbs:.0}")
+            } else if mbs >= 1.0 {
+                format!("{mbs:.1}")
+            } else {
+                format!("{:.0}", st / 1024.0)
+            }
+            .into(),
+        );
+        ui.set_unit(
+            if mbs >= 1.0 || st < 10240.0 {
+                "MB/s"
+            } else {
+                "KB/s"
+            }
+            .into(),
+        );
+        let act = t.jobs.iter().filter(|j| j.status == "active").count();
+        let boosted = t.steam.busy;
+        ui.set_sub(
+            if act > 0 {
+                format!(
+                    "Downloading {act} file{}{}",
+                    if act > 1 { "s" } else { "" },
+                    if boosted { " · Steam boosted" } else { "" }
+                )
+            } else if boosted {
+                "Steam download boosted".into()
+            } else if on.is_empty() {
+                "No connections".into()
+            } else {
+                "Idle".into()
+            }
+            .into(),
+        );
+
+        let jobs: Vec<JobV> = t
+            .jobs
+            .iter()
+            .map(|j| {
+                let p = if j.status == "done" {
+                    1.0
+                } else if j.total > 0 {
+                    j.done as f64 / j.total as f64
+                } else {
+                    0.0
+                };
+                let sh = self.shown.entry(j.id.clone()).or_insert(p);
+                *sh += (p - *sh) * 0.33;
+                if (p - *sh).abs() < 0.0005 {
+                    *sh = p;
+                }
+                let shown = *sh;
+                let live: Vec<_> = j.shares.iter().filter(|s| s.bytes > 0).collect();
+                let sum: u64 = live.iter().map(|s| s.bytes).sum();
+                let parts: Vec<Part> = if live.is_empty() {
+                    vec![Part {
+                        color: rgb(PAL[0]),
+                        frac: shown as f32,
+                    }]
+                } else {
+                    live.iter()
+                        .map(|s| Part {
+                            color: rgb(self.colors.get(&s.ip).copied().unwrap_or(PAL[0])),
+                            frac: (shown * s.bytes as f64 / sum as f64) as f32,
+                        })
+                        .collect()
+                };
+                JobV {
+                    id: j.id.clone().into(),
+                    ext: ext(j).into(),
+                    name: j.name.clone().into(),
+                    meta: meta(j).into(),
+                    right: match j.status {
+                        "done" => "Open".into(),
+                        "probing" => "".into(),
+                        _ if j.total == 0 => "".into(),
+                        _ => format!("{}%", (shown * 100.0).floor()).into(),
+                    },
+                    status: j.status.into(),
+                    parts: ModelRc::new(VecModel::from(parts)),
+                    acts: ModelRc::new(VecModel::from(acts(j))),
+                }
+            })
+            .collect();
+        sync(&mut self.jobs, jobs, |m| ui.set_jobs(m));
+
+        self.ribbons(ui, &t, dt);
+        self.tick = Some(t);
+    }
+
+    fn ribbons(&mut self, ui: &AppWindow, t: &Tick, dt: f64) {
+        let w = (ui.get_rib_width() as f64).max(100.0);
+        if t.links.is_empty() {
+            self.set_ribbons(ui, vec![], vec![]);
+            return;
+        }
+        let (hh, max_t, min_t) = (96.0, 16.0, 3.0);
+        let peak = t
+            .links
+            .iter()
+            .map(|l| if l.enabled { l.rate } else { 0.0 })
+            .fold(MB * 4.0, f64::max);
+        self.phase += dt;
+        let n = t.links.len();
+        let (top, bottom) = (18.0 + max_t / 2.0 + 4.0, hh - 18.0 - max_t / 2.0);
+        let mut parts = vec![];
+        for l in &t.links {
+            let tgt = if l.enabled { l.rate } else { 0.0 };
+            let d = self.disp.entry(l.ip.clone()).or_insert(tgt);
+            *d += (tgt - *d) * 0.2;
+            let th = if l.enabled {
+                (*d / peak * max_t).clamp(min_t, max_t)
+            } else {
+                1.5
+            };
+            parts.push((l, th, *d));
+        }
+        let band: f64 = parts.iter().map(|p| p.1).sum();
+        let mut y = hh / 2.0 - band / 2.0;
+        let (mut ribs, mut labels) = (vec![], vec![]);
+        for (i, (l, th, d)) in parts.into_iter().enumerate() {
+            let ys = if n == 1 {
+                hh / 2.0
+            } else {
+                top + (bottom - top) * (i as f64 / (n - 1) as f64)
+            };
+            let ye = y + th / 2.0;
+            y += th;
+            let c = Curve {
+                x1: w * 0.18,
+                x2: w * 0.62,
+                x3: w,
+                ys,
+                ye,
+            };
+            let hl = if l.enabled && d > 50.0 * 1024.0 {
+                let speed = 40.0 + (d / MB * 4.0).min(260.0);
+                c.dashes((self.phase * speed) % 120.0)
+            } else {
+                String::new()
+            };
+            ribs.push(Rib {
+                cmd: c.cmd().into(),
+                width: th as f32,
+                color: rgb(self.color(&l.ip, l.phone)),
+                opacity: if l.enabled { 1.0 } else { 0.25 },
+                hl: hl.into(),
+                hl_width: (th * 0.22).max(1.0) as f32,
+            });
+            let rest = if l.phone {
+                "Phone · 5G".to_string()
+            } else if l.label == "LAN" {
+                "Ethernet".into()
+            } else {
+                l.label.clone()
+            };
+            let bold = if l.enabled {
+                rate(l.rate)
+            } else {
+                "Off".into()
+            };
+            // SVG text y is the baseline; Slint places text by its top (Segoe UI ascent 2210/2048 em).
+            let (x, base, size) = if n <= 2 {
+                let base = if i == 0 {
+                    if n == 1 {
+                        hh / 2.0 - max_t / 2.0 - 6.0
+                    } else {
+                        ys - max_t / 2.0 - 6.0
+                    }
+                } else {
+                    ys + max_t / 2.0 + 15.0
+                };
+                (0.0, base, 13.0)
+            } else {
+                (w * 0.66, 12.0 + i as f64 * 15.0, 11.0)
+            };
+            labels.push(RibLabel {
+                x: x as f32,
+                top: (base - size * 2210.0 / 2048.0) as f32,
+                size: size as f32,
+                bold: bold.into(),
+                rest: rest.into(),
+            });
+        }
+        self.set_ribbons(ui, ribs, labels);
+    }
+
+    /// Only hand Slint new ribbons when they changed, so an idle window does not redraw.
+    fn set_ribbons(&mut self, ui: &AppWindow, ribs: Vec<Rib>, labels: Vec<RibLabel>) {
+        if ribs != self.last_ribs {
+            ui.set_ribbons(ModelRc::new(VecModel::from(ribs.clone())));
+            self.last_ribs = ribs;
+        }
+        if labels != self.last_labels {
+            ui.set_rib_labels(ModelRc::new(VecModel::from(labels.clone())));
+            self.last_labels = labels;
+        }
+    }
+}
+
+fn link_kind(l: &LinkView) -> &'static str {
+    let low = l.label.to_lowercase();
+    if l.phone {
+        "phone"
+    } else if low.contains("wi-fi") || low.contains("wifi") {
+        "wifi"
+    } else {
+        "lan"
+    }
+}
+
+/// Keep one model per list and only touch rows that changed, so Slint redraws the minimum.
+fn sync<T: Clone + PartialEq + 'static>(
+    slot: &mut Option<Rc<VecModel<T>>>,
+    rows: Vec<T>,
+    install: impl FnOnce(ModelRc<T>),
+) {
+    let m = slot.get_or_insert_with(|| {
+        let m = Rc::new(VecModel::default());
+        install(ModelRc::from(m.clone()));
+        m
+    });
+    if m.row_count() != rows.len() {
+        m.set_vec(rows);
+        return;
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        if m.row_data(i).as_ref() != Some(&r) {
+            m.set_row_data(i, r);
+        }
+    }
+}
