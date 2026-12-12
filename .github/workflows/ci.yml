@@ -1,4 +1,5 @@
 name: CI
+# Fast checks only (Linux, ~2 min). Windows build + real-Steam test: windows.yml, run by hand.
 on:
   push:
   pull_request:
@@ -34,36 +35,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ui-screenshots, path: ui-shots }
-
-  windows:
-    name: Windows · tests + DualDL.exe
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p dualdl-core
-      - run: cargo build --release -p dualdl
-      - run: Copy-Item target\release\dualdl.exe DualDL.exe
-        shell: pwsh
-      - uses: actions/upload-artifact@v4
-        with: { name: DualDL-exe, path: DualDL.exe }
-
-  steam-e2e:
-    name: Steam boost · real steamcmd (Windows)
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with: { key: steam-e2e }
-      - run: cargo build --release -p dualdl-core --example steam_e2e
-      - run: ./scripts/steam-e2e.ps1
-        shell: pwsh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: steam-e2e-logs
-          path: |
-            ${{ runner.temp }}/steam-e2e/*.log
