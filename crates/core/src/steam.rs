@@ -393,7 +393,7 @@ pub async fn health(port: u16, token: &str) -> bool {
         Some(t.starts_with("HTTP/1.1 200") && t.ends_with(token))
     };
     matches!(
-        tokio::time::timeout(Duration::from_secs(2), fut).await,
+        tokio::time::timeout(Duration::from_millis(500), fut).await,
         Ok(Some(true))
     )
 }

@@ -72,7 +72,7 @@ pub fn two_links() -> Vec<Ipv4Addr> {
 }
 
 pub async fn start(o: Opts) -> Origin {
-    let l = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = SocketAddr::from(([127, 0, 0, 1], l.local_addr().unwrap().port()));
     let data = Arc::new(blob(42, o.size));
     let seen = Arc::new(Mutex::new(Seen::default()));
