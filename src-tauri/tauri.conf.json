@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DualDL",
+  "version": "0.1.0",
+  "identifier": "com.boscochanam.dualdl",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "DualDL",
+        "width": 520,
+        "height": 700,
+        "minWidth": 420,
+        "minHeight": 520,
+        "decorations": false,
+        "center": true,
+        "backgroundColor": "#09090b",
+        "dragDropEnabled": true
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

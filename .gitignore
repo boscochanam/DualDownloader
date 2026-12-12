@@ -1,0 +1,4 @@
+target/
+*.part
+__pycache__/
+ui-shots/

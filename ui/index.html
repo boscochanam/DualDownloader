@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DualDL</title>
+<style>
+:root{
+  --t1:#ffffff;--t2:#cfcfcf;--t3:#a0a0a0;--t4:#7a7a7a;
+  --card:rgba(255,255,255,.052);--card-h:rgba(255,255,255,.08);--stroke:rgba(255,255,255,.08);--div:rgba(0,0,0,.28);
+  --acc:#60cdff;--c0:#60cdff;--c1:#ffb454;--c2:#c3a6ff;--c3:#6ee7b7;--ok:#6ccb5f;--bad:#ff99a4;--warn:#fce100;
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--disp:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --ease:cubic-bezier(.1,.9,.2,1);
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;color:var(--t1);font:14px/20px var(--font);-webkit-font-smoothing:antialiased;user-select:none;
+  background:radial-gradient(120% 80% at 0% 0%,#24324a 0%,transparent 55%),radial-gradient(90% 70% at 100% 100%,#3a2a24 0%,transparent 60%),#1c1c1c}
+button{font:inherit;color:inherit}
+.app{display:flex;flex-direction:column;height:100%}
+/* caption bar */
+.tb{height:32px;display:flex;align-items:center;padding-left:14px;gap:10px;font-size:12px;color:var(--t2);flex:none}
+.tb .ic{width:16px;height:16px}
+.tb .sp{flex:1;height:100%}
+.cb{width:46px;height:32px;border:0;background:none;display:grid;place-items:center;color:var(--t2);transition:background .1s}
+.cb:hover{background:rgba(255,255,255,.06)}.cb.x:hover{background:#c42b1c;color:#fff}
+/* scroll body */
+.pg{flex:1;overflow-y:auto;padding:8px 20px 20px}
+.pg::-webkit-scrollbar{width:6px}.pg::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:3px}
+.cap{font-size:12px;line-height:16px;color:var(--t3)}
+.big{font:600 40px/48px var(--disp);letter-spacing:-.01em;font-variant-numeric:tabular-nums}.big span{font-size:20px;color:var(--t2);font-weight:500;margin-left:6px}
+#rib{display:block;width:100%;height:96px;margin-top:8px;overflow:visible}
+.sect{display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 8px}
+.sect h2{font:600 14px/20px var(--font)}
+.lnk{font-size:12px;color:var(--acc);cursor:pointer;background:none;border:0;padding:0}.lnk:hover{text-decoration:underline}
+/* settings cards */
+.group{border-radius:8px;overflow:hidden;border:1px solid var(--stroke)}
+.sc{display:flex;align-items:center;gap:14px;padding:12px 16px;background:var(--card);min-height:62px}.sc+.sc{border-top:1px solid var(--div)}
+.sc .glyph{flex:none;width:20px;display:grid;place-items:center}
+.sc .tx{flex:1;min-width:0}.sc .tx .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc.warn{background:rgba(252,225,0,.07)}
+.tg{width:40px;height:20px;border-radius:10px;position:relative;flex:none;cursor:pointer;border:1px solid var(--t3);background:transparent;transition:background .15s,border-color .15s}
+.tg::after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:var(--t2);transition:transform .2s var(--ease),background .15s}
+.tg.on{border-color:transparent;background:var(--tc,var(--acc))}.tg.on::after{transform:translateX(20px);background:#000}
+.tg.wait{opacity:.6;pointer-events:none}
+.tg:active::after{width:15px}
+.btn{height:32px;border-radius:4px;border:1px solid var(--stroke);background:rgba(255,255,255,.06);padding:0 14px;cursor:pointer;flex:none}
+.btn:hover{background:rgba(255,255,255,.09)}
+.btn.acc{background:var(--acc);color:#000;border-color:transparent;font-weight:500}.btn.acc:hover{background:#5ab9e8}
+/* input */
+.tbx{display:flex;gap:8px;margin-top:16px}
+.in{flex:1;height:32px;border-radius:4px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);border-bottom-color:rgba(255,255,255,.55);
+  padding:0 11px;color:var(--t1);font:inherit;outline:none;user-select:text;transition:border-color .1s,background .1s}
+.in::placeholder{color:var(--t3)}
+.in:focus{background:#1f1f1f;border-bottom:2px solid var(--acc)}
+.tbx.err .in{border-bottom-color:var(--bad);animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+/* downloads */
+.item{display:grid;grid-template-columns:32px 1fr auto;column-gap:12px;align-items:center;padding:10px 14px;background:var(--card);border-radius:6px;
+  border:1px solid var(--stroke);margin-bottom:4px;position:relative;animation:in .35s var(--ease) both;transition:background .1s}
+.item:hover{background:var(--card-h)}
+.item.going{animation:out .2s ease-in both}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+@keyframes out{to{opacity:0;transform:scale(.98)}}
+.fi{width:32px;height:32px;border-radius:4px;background:rgba(255,255,255,.07);display:grid;place-items:center;font:600 9px var(--font);color:var(--t2);letter-spacing:.02em}
+.nm{min-width:0}.nm .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nm .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r{font-size:12px;color:var(--t3);text-align:right;font-variant-numeric:tabular-nums;min-width:36px}
+.pb{grid-column:2/4;height:3px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:8px;display:flex;overflow:hidden}
+.pb i{height:100%;display:block}
+.item.done .pb,.item.error .pb{display:none}
+.item.paused .pb i{background:var(--t4)!important}
+.item.probing .pb{position:relative}.item.probing .pb::after{content:"";position:absolute;inset:0;width:30%;background:var(--acc);border-radius:2px;animation:ind 1.2s var(--ease) infinite}
+@keyframes ind{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+.item.error .cap{color:var(--bad)}
+.ok{width:16px;height:16px;border-radius:50%;background:var(--ok);display:none;place-items:center;color:#000;vertical-align:-3px;margin-right:6px}
+.item.done .ok{display:inline-grid;animation:pop .45s var(--ease)}
+@keyframes pop{0%{transform:scale(0)}60%{transform:scale(1.25)}}
+.acts{position:absolute;right:10px;top:10px;display:flex;gap:2px;opacity:0;transition:opacity .1s;background:#2b2b2b;border-radius:4px}
+.item:hover .acts{opacity:1}.item:hover .r{visibility:hidden}
+.ab{width:30px;height:26px;border:0;border-radius:4px;background:none;display:grid;place-items:center;color:var(--t2);cursor:pointer}
+.ab:hover{background:rgba(255,255,255,.08);color:var(--t1)}
+.empty{color:var(--t3);font-size:13px;padding:22px 4px;text-align:center}
+/* overlays */
+.drop{position:fixed;inset:8px;border-radius:8px;border:2px dashed var(--acc);background:rgba(28,28,28,.9);display:grid;place-items:center;font-weight:600;opacity:0;pointer-events:none;transition:opacity .15s;z-index:9}
+.drop.on{opacity:1}
+.bar{position:fixed;left:16px;right:16px;bottom:16px;background:#2b2b2b;border:1px solid var(--stroke);border-left:3px solid var(--bad);border-radius:6px;padding:10px 14px;
+  font-size:13px;opacity:0;transform:translateY(10px);transition:all .2s var(--ease);pointer-events:none;z-index:10}
+.bar.on{opacity:1;transform:none}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;z-index:11}.dlg.on{display:grid}
+.dlg .box{width:360px;background:#2b2b2b;border:1px solid var(--stroke);border-radius:8px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.dlg .bd{padding:20px 22px}.dlg h3{font:600 18px/24px var(--disp);margin-bottom:10px}.dlg p{color:var(--t2);font-size:13px}
+.dlg .ft{background:#202020;padding:16px 22px;display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--stroke)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="tb" data-tauri-drag-region>
+    <svg class="ic" viewBox="0 0 16 16"><path d="M1 3.5h4.5c3 0 3.5 4 7 4H15" stroke="#60cdff" stroke-width="2.2" fill="none"/><path d="M1 12.5h4.5c3 0 3.5-4 7-4H15" stroke="#ffb454" stroke-width="1.8" fill="none"/></svg>
+    <span data-tauri-drag-region>DualDL</span><div class="sp" data-tauri-drag-region></div>
+    <button class="cb" id="min" title="Minimize"><svg width="10" height="10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
+    <button class="cb x" id="cls" title="Close"><svg width="10" height="10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
+  </div>
+  <div class="pg" id="pg">
+    <div data-tauri-drag-region>
+      <div class="cap" id="sub">Idle</div>
+      <div class="big"><b id="big" style="font-weight:600">0</b><span id="unit">MB/s</span></div>
+      <svg id="rib"></svg>
+    </div>
+
+    <div class="sect"><h2>Connections</h2></div>
+    <div class="group" id="links"></div>
+
+    <div class="sect"><h2>Steam</h2></div>
+    <div class="group"><div class="sc" id="steam">
+      <div class="glyph"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="6" width="16" height="9" rx="4.5"/><path d="M6 9v3M4.5 10.5h3"/><circle cx="13" cy="9.5" r=".8" fill="currentColor"/><circle cx="14.8" cy="11.5" r=".8" fill="currentColor"/></svg></div>
+      <div class="tx"><div>Steam boost</div><div class="cap" id="stx">Steam downloads use every connection</div></div>
+      <button class="btn" id="sfix" style="display:none">Fix</button>
+      <div class="tg" id="stg" role="switch" aria-label="Steam boost"></div>
+    </div></div>
+
+    <div class="tbx" id="tbx"><input class="in" id="inp" placeholder="Paste a link or magnet" spellcheck="false" autocomplete="off"><button class="btn acc" id="go">Download</button></div>
+
+    <div class="sect"><h2>Downloads</h2><button class="lnk" id="od">Open folder</button></div>
+    <div id="list"></div>
+  </div>
+</div>
+<div class="drop" id="drop">Drop a .torrent file</div>
+<div class="bar" id="bar"></div>
+<div class="dlg" id="dlg"><div class="box"><div class="bd"><h3>Steam is still downloading</h3>
+  <p>Turning boost off now pauses that download until you restart Steam. Leave it on until Steam finishes?</p></div>
+  <div class="ft"><button class="btn" id="dforce">Turn off anyway</button><button class="btn acc" id="dkeep">Keep on</button></div></div></div>
+<script>
+const T = window.__TAURI__;
+const invoke = (c, a) => T.core.invoke(c, a);
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const PAL = [css('--c0'), css('--c1'), css('--c2'), css('--c3')];
+const MB = 1048576;
+let S = {links: [], jobs: [], steam: {}};
+
+/* ---------- formatting ---------- */
+const linkColor = {};
+function colorFor(ip, phone) {
+  if (!linkColor[ip]) {
+    const used = new Set(Object.values(linkColor));
+    const pref = phone ? PAL[1] : PAL[0];
+    linkColor[ip] = !used.has(pref) ? pref : (PAL.find(c => !used.has(c)) || PAL[3]);
+  }
+  return linkColor[ip];
+}
+function bytes(b) {
+  if (b < 1024) return b + ' B';
+  const u = ['KB','MB','GB','TB']; let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < 3);
+  return (b >= 100 ? b.toFixed(0) : b >= 10 ? b.toFixed(1) : b.toFixed(2)) + ' ' + u[i];
+}
+const rate = r => r < MB ? (r / 1024).toFixed(0) + ' KB/s' : (r / MB).toFixed(r >= 100 * MB ? 0 : 1) + ' MB/s';
+function dur(s) {
+  if (!isFinite(s) || s < 0) return '';
+  s = Math.round(s);
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+}
+function info(msg) { const b = $('bar'); b.textContent = msg; b.classList.add('on'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('on'), 3500); }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- input ---------- */
+async function add(text) {
+  text = (text || '').trim(); if (!text) return;
+  try { await invoke('add', {text}); $('inp').value = ''; $('inp').blur(); }
+  catch (e) { $('tbx').classList.add('err'); setTimeout(() => $('tbx').classList.remove('err'), 400); info(String(e)); }
+}
+$('go').onclick = () => add($('inp').value);
+$('inp').addEventListener('keydown', e => { if (e.key === 'Enter') add(e.target.value); });
+$('inp').addEventListener('paste', e => { e.preventDefault(); add(e.clipboardData.getData('text')); });
+document.addEventListener('paste', e => { if (e.target !== $('inp')) add(e.clipboardData.getData('text')); });
+$('min').onclick = () => T.window.getCurrentWindow().minimize();
+$('cls').onclick = () => T.window.getCurrentWindow().close();
+$('od').onclick = () => invoke('open_dir');
+T.webview.getCurrentWebview().onDragDropEvent(async ev => {
+  const p = ev.payload;
+  if (p.type === 'enter' || p.type === 'over') $('drop').classList.add('on');
+  else if (p.type === 'leave') $('drop').classList.remove('on');
+  else if (p.type === 'drop') {
+    $('drop').classList.remove('on');
+    for (const path of p.paths) { try { await invoke('add_file', {path}); } catch (e) { info(String(e)); } }
+  }
+});
+
+/* ---------- steam boost ---------- */
+let steamWait = false;
+async function steamSet(on, force = false) {
+  steamWait = true; renderSteam();
+  try { await invoke('steam_set', {on, force}); }
+  catch (e) { if (String(e) === 'busy') $('dlg').classList.add('on'); else info(String(e)); }
+  steamWait = false; renderSteam();
+}
+$('stg').onclick = () => steamSet(!S.steam.on);
+$('dkeep').onclick = () => $('dlg').classList.remove('on');
+$('dforce').onclick = () => { $('dlg').classList.remove('on'); steamSet(false, true); };
+$('sfix').onclick = async () => { try { await invoke('steam_fix'); } catch (e) { info(String(e)); } };
+function renderSteam() {
+  const s = S.steam || {}, tg = $('stg');
+  tg.classList.toggle('on', !!s.on); tg.classList.toggle('wait', steamWait);
+  tg.setAttribute('aria-checked', s.on ? 'true' : 'false');
+  $('steam').classList.toggle('warn', !!s.stale);
+  $('sfix').style.display = s.stale ? '' : 'none';
+  $('stx').textContent = steamWait ? 'Waiting for admin approval…'
+    : s.stale ? 'A leftover setting can stall Steam downloads. Fix removes it.'
+    : s.on ? (s.bytes ? `On · ${bytes(s.bytes)} boosted · restart Steam if it was already downloading` : 'On · new Steam downloads use every connection')
+    : s.error ? s.error : 'Uses every connection for Steam. Asks for admin once.';
+}
+
+/* ---------- ticks ---------- */
+T.event.listen('tick', e => { S = e.payload; renderLinks(); renderJobs(); renderSteam(); });
+
+const LINK_ICON = {
+  lan: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="5" width="14" height="10" rx="1.5"/><path d="M7 15v2M13 15v2M6 8h8M6 11h8"/></svg>',
+  phone: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="6" y="2.5" width="8" height="15" rx="1.8"/><path d="M9 15h2"/></svg>',
+  wifi: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 8a10 10 0 0 1 14 0M5.5 10.8a6.5 6.5 0 0 1 9 0M8 13.4a3 3 0 0 1 4 0"/><circle cx="10" cy="15.6" r=".9" fill="currentColor"/></svg>',
+};
+function renderLinks() {
+  const box = $('links');
+  if (!S.links.length) { box.innerHTML = '<div class="sc"><div class="tx"><div>Looking for connections…</div><div class="cap">Plug in your phone and turn on USB tethering to add 5G.</div></div></div>'; return; }
+  box.querySelector('.tx:only-child')?.parentElement.remove();
+  const seen = new Set();
+  for (const l of S.links) {
+    seen.add(l.ip);
+    let el = box.querySelector(`[data-ip="${l.ip}"]`);
+    if (!el) {
+      el = document.createElement('div'); el.className = 'sc'; el.dataset.ip = l.ip;
+      const kind = l.phone ? 'phone' : /wi-?fi/i.test(l.label) ? 'wifi' : 'lan';
+      el.innerHTML = `<div class="glyph">${LINK_ICON[kind]}</div><div class="tx"><div class="t"></div><div class="cap"></div></div><div class="tg" role="switch"></div>`;
+      el.querySelector('.tg').onclick = ev => invoke('set_link', {ip: l.ip, on: !ev.currentTarget.classList.contains('on')});
+      box.appendChild(el);
+    }
+    el.querySelector('.t').textContent = l.phone ? 'Phone (USB tethering)' : l.name;
+    el.querySelector('.cap').textContent = (l.phone ? '5G · ' : '') + l.ip;
+    const tg = el.querySelector('.tg');
+    tg.classList.toggle('on', l.enabled); tg.style.setProperty('--tc', colorFor(l.ip, l.phone));
+  }
+  for (const el of [...box.children]) if (el.dataset.ip && !seen.has(el.dataset.ip)) el.remove();
+}
+
+const items = new Map();
+const ICON = {
+  pause: '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.5" y="2" width="2.4" height="8" rx=".6" fill="currentColor"/><rect x="7.1" y="2" width="2.4" height="8" rx=".6" fill="currentColor"/></svg>',
+  resume: '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .4.4.6.7.4l6.6-4.2c.3-.2.3-.6 0-.8L3.7 1.4C3.4 1.2 3 1.4 3 1.8z" fill="currentColor"/></svg>',
+  open: '<svg width="13" height="13" viewBox="0 0 13 13"><path d="M1.5 3.5c0-.6.4-1 1-1h3l1.2 1.4h3.8c.6 0 1 .4 1 1v5.1c0 .6-.4 1-1 1h-8c-.6 0-1-.4-1-1z" stroke="currentColor" stroke-width="1.1" fill="none"/></svg>',
+  remove: '<svg width="11" height="11" viewBox="0 0 11 11"><path d="M2 2l7 7M9 2L2 9" stroke="currentColor" stroke-width="1.2"/></svg>',
+};
+function ext(j) {
+  if (j.kind === 'torrent') return 'TOR';
+  const m = /\.([a-z0-9]{1,4})$/i.exec(j.name); return m ? m[1].toUpperCase() : 'FILE';
+}
+function renderJobs() {
+  const list = $('list');
+  const ids = new Set(S.jobs.map(j => j.id));
+  for (const [id, o] of items) if (!ids.has(id) && !o.el.classList.contains('going')) {
+    o.el.classList.add('going'); setTimeout(() => { o.el.remove(); items.delete(id); }, 200);
+  }
+  if (!S.jobs.length && !items.size) { if (!list.querySelector('.empty')) list.innerHTML = '<div class="empty">Paste a link or magnet, or drop a .torrent file.</div>'; return; }
+  list.querySelector('.empty')?.remove();
+  let prev = null;
+  for (const j of S.jobs) {
+    let o = items.get(j.id);
+    if (!o) {
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<div class="fi"></div><div class="nm"><div class="n"></div><div class="cap"><span class="ok"><svg width="9" height="9" viewBox="0 0 9 9"><path d="M1.5 4.7l2 2 4-4.4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></span><span class="m"></span></div></div><div class="r"></div><div class="pb"></div><div class="acts"></div>`;
+      el.addEventListener('click', ev => {
+        const b = ev.target.closest('.ab');
+        if (b) { if (b.dataset.a === 'remove') el.classList.add('going'); invoke('act', {id: j.id, action: b.dataset.a}).catch(e => info(String(e))); }
+        else if (el.classList.contains('done')) invoke('act', {id: j.id, action: 'open'});
+      });
+      o = {el, shown: 0, st: '', acts: ''}; items.set(j.id, o);
+    }
+    const want = prev ? prev.nextSibling : list.firstChild;
+    if (want !== o.el) list.insertBefore(o.el, want);
+    prev = o.el; o.j = j;
+    if (o.st !== j.status) { o.el.className = 'item ' + j.status; o.st = j.status; }
+    o.el.querySelector('.fi').textContent = ext(j);
+    o.el.querySelector('.n').textContent = j.name; o.el.querySelector('.n').title = j.name;
+    o.el.querySelector('.m').textContent = meta(j);
+    const acts = (j.status === 'active' || j.status === 'probing' ? ['pause'] : j.status === 'paused' || j.status === 'error' ? ['resume'] : [])
+      .concat(j.id[0] === 'p' ? [] : ['open']).concat(['remove']);
+    if (o.acts !== acts.join()) { o.acts = acts.join(); o.el.querySelector('.acts').innerHTML = acts.map(a => `<button class="ab" data-a="${a}" title="${a[0].toUpperCase() + a.slice(1)}">${ICON[a]}</button>`).join(''); }
+  }
+}
+function meta(j) {
+  if (j.status === 'error') return j.error || 'Failed';
+  if (j.status === 'probing') return j.kind === 'torrent' ? 'Finding peers…' : 'Connecting…';
+  if (j.status === 'done') return bytes(j.total) + ' · finished in ' + (dur(j.secs) || '0 s');
+  const tot = j.total ? bytes(j.total) : '?';
+  if (j.status === 'paused') return 'Paused · ' + bytes(j.done) + ' of ' + tot;
+  let s = bytes(j.done) + ' of ' + tot + ' · ' + rate(j.speed);
+  if (j.total && j.speed > 1024) s += ' · ' + dur((j.total - j.done) / j.speed) + ' left';
+  return s;
+}
+
+/* ---------- 60 fps: number, bars, ribbons ---------- */
+const rib = $('rib');
+const disp = {};        // ip -> smoothed rate for ribbons
+let shownTotal = 0, phase = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const on = S.links.filter(l => l.enabled);
+  const total = on.reduce((a, l) => a + l.rate, 0);
+  shownTotal += (total - shownTotal) * 0.12; if (Math.abs(total - shownTotal) < 500) shownTotal = total;
+  const mbs = shownTotal / MB;
+  $('big').textContent = shownTotal < 10240 ? '0' : mbs >= 1 ? mbs.toFixed(mbs >= 100 ? 0 : 1) : (shownTotal / 1024).toFixed(0);
+  $('unit').textContent = mbs >= 1 || shownTotal < 10240 ? 'MB/s' : 'KB/s';
+  const act = S.jobs.filter(j => j.status === 'active').length;
+  const boosted = S.steam && S.steam.busy;
+  $('sub').textContent = act ? `Downloading ${act} file${act > 1 ? 's' : ''}` + (boosted ? ' · Steam boosted' : '')
+    : boosted ? 'Steam download boosted' : on.length ? 'Idle' : 'No connections';
+
+  for (const o of items.values()) {
+    const j = o.j; if (!j) continue;
+    const p = j.status === 'done' ? 1 : j.total ? j.done / j.total : 0;
+    o.shown += (p - o.shown) * 0.18; if (Math.abs(p - o.shown) < 0.0005) o.shown = p;
+    o.el.querySelector('.r').textContent = j.status === 'done' ? 'Open' : j.status === 'probing' || !j.total ? '' : Math.floor(o.shown * 100) + '%';
+    const pb = o.el.querySelector('.pb');
+    const sh = j.shares.filter(s => s.bytes > 0), sum = sh.reduce((a, s) => a + s.bytes, 0);
+    const parts = sh.length ? sh.map(s => [colorFor(s.ip), s.bytes / sum]) : [[PAL[0], 1]];
+    if (pb.children.length !== parts.length) pb.innerHTML = parts.map(() => '<i></i>').join('');
+    parts.forEach(([c, f], i) => { pb.children[i].style.width = (o.shown * f * 100) + '%'; pb.children[i].style.background = c; });
+  }
+  drawRibbons(on, dt);
+  requestAnimationFrame(frame);
+}
+
+/* Ribbons: each link enters on the left at its own height and merges into one band on the
+   right. Width follows live speed; a highlight flows along each at a pace set by its speed. */
+function drawRibbons(on, dt) {
+  const W = rib.clientWidth, H = 96;
+  rib.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const all = S.links;
+  if (!all.length) { rib.innerHTML = ''; return; }
+  const maxT = 16, minT = 3;
+  const peak = Math.max(MB * 4, ...all.map(l => l.enabled ? l.rate : 0)) ;
+  let parts = [];
+  for (const l of all) {
+    const tgt = l.enabled ? l.rate : 0;
+    disp[l.ip] = (disp[l.ip] ?? tgt) + (tgt - (disp[l.ip] ?? tgt)) * 0.1;
+    const t = l.enabled ? Math.max(minT, Math.min(maxT, disp[l.ip] / peak * maxT)) : 1.5;
+    parts.push({l, t, c: colorFor(l.ip, l.phone)});
+  }
+  phase += dt;
+  const n = parts.length, top = 18 + maxT / 2 + 4, bottom = H - 18 - maxT / 2;
+  const band = parts.reduce((a, p) => a + p.t, 0);
+  let y = H / 2 - band / 2;
+  const x0 = 0, x1 = W * 0.18, x2 = W * 0.62, x3 = W;
+  let svg = '';
+  parts.forEach((p, i) => {
+    const ys = n === 1 ? H / 2 : top + (bottom - top) * (i / (n - 1));
+    const ye = y + p.t / 2; y += p.t;
+    const d = `M${x0} ${ys} H${x1} C${(x1 + x2) / 2} ${ys}, ${(x1 + x2) / 2} ${ye}, ${x2} ${ye} H${x3}`;
+    const op = p.l.enabled ? 1 : .25;
+    svg += `<path d="${d}" stroke="${p.c}" stroke-width="${p.t}" fill="none" opacity="${op}"/>`;
+    if (p.l.enabled && disp[p.l.ip] > 50 * 1024) {
+      const speed = 40 + Math.min(260, disp[p.l.ip] / MB * 4);
+      const off = -(phase * speed) % 120;
+      svg += `<path d="${d}" stroke="#fff" stroke-opacity=".22" stroke-width="${Math.max(1, p.t * .22)}" fill="none" stroke-dasharray="10 110" stroke-dashoffset="${off}" stroke-linecap="round"/>`;
+    }
+    const label = `<tspan font-weight="600" fill="#fff">${p.l.enabled ? rate(p.l.rate) : 'Off'}</tspan><tspan fill="#a0a0a0"> ${esc(p.l.phone ? 'Phone · 5G' : p.l.label === 'LAN' ? 'Ethernet' : p.l.label)}</tspan>`;
+    if (n <= 2) {
+      const ly = i === 0 ? (n === 1 ? H / 2 - maxT / 2 - 6 : ys - maxT / 2 - 6) : ys + maxT / 2 + 15;
+      svg += `<text x="0" y="${ly}" font-size="13" font-family="Segoe UI Variable Text,Segoe UI,sans-serif">${label}</text>`;
+    } else {
+      svg += `<text x="${W * .66}" y="${12 + i * 15}" font-size="11" text-anchor="start" font-family="Segoe UI Variable Text,Segoe UI,sans-serif">${label}</text>`;
+    }
+  });
+  rib.innerHTML = svg;
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

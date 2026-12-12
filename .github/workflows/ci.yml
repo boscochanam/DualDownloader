@@ -1,0 +1,69 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core-linux:
+    name: Core · Linux (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy -p dualdl-core --all-targets -- -D warnings
+      - run: cargo test -p dualdl-core
+
+  ui:
+    name: UI · Playwright
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
+      - run: python tests/ui/test_ui.py ui-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ui-screenshots, path: ui-shots }
+
+  windows:
+    name: Windows · tests + DualDL.exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p dualdl-core
+      - run: cargo build --release -p dualdl
+      - run: Copy-Item target\release\dualdl.exe DualDL.exe
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with: { name: DualDL-exe, path: DualDL.exe }
+
+  steam-e2e:
+    name: Steam boost · real steamcmd (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { key: steam-e2e }
+      - run: cargo build --release -p dualdl-core --example steam_e2e
+      - run: ./scripts/steam-e2e.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: steam-e2e-logs
+          path: |
+            ${{ runner.temp }}/steam-e2e/*.log
