@@ -18,6 +18,19 @@ async fn main() -> anyhow::Result<()> {
             let links = Links::default();
             links.rescan().await;
             eprintln!("links: {:?}", links.enabled_ips());
+            if links.enabled_ips().is_empty() {
+                // No link passed detection: say why, and the proxy uses the default route.
+                for i in netdev::get_interfaces() {
+                    eprintln!(
+                        "  if {:?} {:?} up={} gw={} v4={:?}",
+                        i.friendly_name,
+                        i.description,
+                        i.is_up(),
+                        i.gateway.is_some(),
+                        i.ipv4.iter().map(|n| n.addr()).collect::<Vec<_>>()
+                    );
+                }
+            }
             let p = SteamProxy::start(links, SocketAddr::from(([127, 0, 0, 1], port)), token, None)
                 .await?;
             eprintln!("proxy on {}", p.addr);

@@ -25,8 +25,17 @@ try {
   }
   & $sc +quit | Out-Null
 
+  # Port 80 must be free: Steam only talks to a lancache on :80. Runner images can hold it via http.sys/IIS.
+  Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
+    Write-Host "port 80 held by pid $($_.OwningProcess) ($((Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name)) on $($_.LocalAddress)" }
+  netsh http show servicestate view=requestq | Select-String -Pattern "Registered URLs|HTTP://|Process IDs|^\s+\d+$" | ForEach-Object { Write-Host "  $_" }
+  foreach ($svc in 'W3SVC', 'WAS', 'IISADMIN', 'WMSVC', 'ReportServer', 'PeerDistSvc') {
+    $s = Get-Service $svc -ErrorAction SilentlyContinue
+    if ($s -and $s.Status -eq 'Running') { Stop-Service $svc -Force -ErrorAction SilentlyContinue; Write-Host "stopped $svc to free port 80" } }
+
   $proxy = Start-Process $Bin -ArgumentList "proxy $port $token" -PassThru -NoNewWindow -RedirectStandardError "$Work\proxy.log"
   for ($i = 0; $i -lt 50 -and -not (Health); $i++) { Start-Sleep -Milliseconds 200 }
+  if (-not (Health)) { Get-Content "$Work\proxy.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "proxy: $_" } }
   Step (Health) "proxy answers its health check on 127.0.0.1:$port"
 
   $guard = Start-Process $Bin -ArgumentList "guard $port $token" -PassThru -NoNewWindow -RedirectStandardError "$Work\guard.log"
