@@ -5,10 +5,10 @@ DualDownloader splits each download across Ethernet, Wi-Fi and 5G, so they add u
 
 <p align="center"><img src="app/icons/icon.png" width="96" alt="DualDownloader logo"></p>
 
-[![DualDownloader demo: opens in 0.21 s, one-click Steam boost, Ethernet + 5G at 40+ MB/s](docs/media/demo.gif)](docs/media/demo.mp4)
+[![DualDownloader demo: opens in 0.21 s, one-click Steam boost, then the same Steam download on Ethernet only (11.7 MB/s) and Ethernet + 5G (41 MB/s average) side by side](docs/media/demo.gif)](docs/media/demo.mp4)
 
-*Real capture on Windows 11: Steam goes from 11.7 MB/s on Ethernet alone to 40+ MB/s with the phone's 5G added.
-[Full 60 fps video](docs/media/demo.mp4).*
+*Real capture on Windows 11: the same Steam download runs at 11.7 MB/s on Ethernet alone and 41 MB/s on average
+with the phone's 5G added. [Full 60 fps video](docs/media/demo.mp4).*
 
 - **Opens in about 0.2 s.** A native window drawn on the CPU: no browser engine, no GPU start-up.
 - **HTTP(S) links, magnets and .torrent files.** Paste a link anywhere, or drop a .torrent on the window.
